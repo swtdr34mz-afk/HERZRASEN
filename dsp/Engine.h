@@ -208,6 +208,8 @@ public:
     Pattern pat;
     std::atomic<bool> fill{false};          /* FILL mode */
     std::atomic<uint32_t> muteMask{0};      /* a bit per track */
+    std::atomic<int> fired[NTR];             /* the step each track last really played (its condition true), -1 none */
+    std::atomic<uint32_t> firedCount[NTR];
     bool outsAlsoMix = true;                /* a voice with its own output stays in the mix */
     uint32_t unitSeed = 0x51f3a9c7u;        /* this unit's parts (set before prepare) */
     /* the samples: slot 0 none, 1..16 the built-in ones, the rest the user's (set from the message thread; the old

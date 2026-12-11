@@ -921,6 +921,7 @@ void Panel::build()
         k->lit = [this, i] { return padMode == (PadMode)i ? 1.0f : 0.0f; };
         k->onDown = [this, i](const juce::ModifierKeys &m) {
             if (func(m) && i == 0) { proc.storeKit(); message("KIT SAVED", "RELOAD: FUNC + NO"); funcLatch = false; return; }
+            if (func(m)) { funcLatch = false; modeMenu(i); return; }   /* FUNC + MUTE / CHRO / SCNE / PERF: SOUND, TRACK, PATTERN, SONG */
             padMode = (PadMode)i;
             if (padMode != PM_SCENE) proc.sceneOn.store(-1);
         };
@@ -944,7 +945,7 @@ void Panel::build()
     auto *fn = key(108.0f, 368.0f, 70.0f, 58.0f, "FUNC");
     fn->grey = true;
     fn->colour = juce::Colour(0xffe8e8e8);
-    fn->lit = [this] { return funcLatch ? 1.0f : 0.0f; };
+    fn->lit = [this] { return funcLatch || juce::ModifierKeys::currentModifiers.isShiftDown() ? 1.0f : 0.0f; };   /* (Shift held: FUNC) */
     fn->onDown = [this](const juce::ModifierKeys &) { funcLatch = !funcLatch; };
     auto *trk = key(108.0f, 525.0f, 56.0f, 38.0f, "TRK");
     trk->lit = [this] { return trkLatch ? 1.0f : 0.0f; };
@@ -1446,6 +1447,68 @@ void Panel::stepClick(int i, const juce::ModifierKeys &m, bool longPress)
         Step &st = p.t[t].s[s];
         if (st.type == TRIG_NOTE) st.clear();
         else st.type = TRIG_NOTE;
+    });
+}
+
+/* the mode keys' second functions: SOUND (the pool), TRACK, PATTERN, SONG */
+void Panel::modeMenu(int i)
+{
+    const int t = sel();
+    juce::PopupMenu m;
+    if (i == 1) {
+        m.addSectionHeader(juce::String("SOUND - ") + TR_SHORT[t]);
+        m.addItem(1, "Save this track's sound to the pool");
+        juce::PopupMenu ld;
+        for (int k = 0; k < NPOOL; ++k)
+            if (proc.poolSound(k).used) ld.addItem(100 + k, juce::String(k + 1).paddedLeft('0', 3) + "  " + MACH_NAME[proc.poolSound(k).mach]);
+        m.addSubMenu("Load a sound from the pool", ld, ld.getNumItems() > 0);
+        m.addItem(2, "Clear the track's sound (its defaults)");
+    } else if (i == 2) {
+        m.addSectionHeader(juce::String("TRACK - ") + TR_SHORT[t]);
+        juce::PopupMenu sp, ln;
+        static const char *const SPD[7] = {"1/8x", "1/4x", "1/2x", "3/4x", "1x", "3/2x", "2x"};
+        const auto &ts = proc.current().t[t];
+        for (int k = 0; k < 7; ++k) sp.addItem(200 + k, SPD[k], true, ts.speed == k);
+        for (int l : {8, 12, 16, 24, 32, 48, 64}) ln.addItem(300 + l, juce::String(l), true, ts.length == l);
+        m.addSubMenu("Speed", sp);
+        m.addSubMenu("Length", ln);
+        m.addItem(3, "Clear the track's trigs");
+    } else if (i == 3) {
+        m.addSectionHeader("PATTERN");
+        juce::PopupMenu ln, cm;
+        for (int l : {16, 32, 48, 64}) ln.addItem(400 + l, juce::String(l) + " steps, every track");
+        static const char *const CM[4] = {"Sequential", "Direct start", "Direct jump", "Temp jump"};
+        for (int k = 0; k < 4; ++k) cm.addItem(500 + k, CM[k], true, proc.changeMode.load() == k);
+        m.addSubMenu("Length", ln);
+        m.addSubMenu("Pattern change", cm);
+        m.addItem(4, "Clear the pattern");
+    } else {
+        message("SONG MODE: UPDATE 1.1", "CHAINS: THE CHAIN KEY");
+        return;
+    }
+    m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this).withMousePosition(), [this, t](int r) {
+        if (r == 1) {
+            PoolSound ps;
+            ps.used = true;
+            ps.mach = proc.machineOf(t);
+            for (int q = 0; q < NTP; ++q) ps.v[q] = proc.value(pidx(t, q));
+            for (int k = 0; k < NPOOL; ++k)
+                if (!proc.poolSound(k).used) { proc.setPoolSound(k, ps); message("SOUND SAVED", "POOL " + juce::String(k + 1)); return; }
+            message("THE POOL IS FULL");
+        } else if (r >= 100 && r < 100 + NPOOL) {
+            const PoolSound ps = proc.poolSound(r - 100);
+            proc.setMachine(t, ps.mach);
+            for (int q = 0; q < NTP; ++q) if (q != TP_MACH) proc.setValue(pidx(t, q), ps.v[q]);
+            message("SOUND LOADED", juce::String(TR_SHORT[t]));
+        } else if (r == 2) {
+            for (int q = 0; q < NTP; ++q) if (q != TP_MACH) proc.setValue(pidx(t, q), params()[(size_t)pidx(t, q)].def);
+            message("SOUND CLEARED", juce::String(TR_SHORT[t]));
+        } else if (r >= 200 && r < 207) { const int v = r - 200; proc.editCurrent([&](Pattern &p) { p.t[t].speed = (uint8_t)v; }, "SPEED"); }
+        else if (r >= 300 && r <= 364) { const int v = r - 300; proc.editCurrent([&](Pattern &p) { p.t[t].length = (uint8_t)v; }, "LENGTH"); }
+        else if (r == 3) proc.editCurrent([&](Pattern &p) { p.t[t] = TrackSeq(); }, "TRACK CLEARED");
+        else if (r >= 400 && r <= 464) { const int v = r - 400; proc.editCurrent([&](Pattern &p) { for (auto &ts : p.t) ts.length = (uint8_t)v; }, "PATTERN LENGTH"); }
+        else if (r >= 500 && r < 504) proc.changeMode.store(r - 500);
+        else if (r == 4) proc.editCurrent([&](Pattern &p) { p.clear(); }, "PATTERN CLEARED");
     });
 }
 

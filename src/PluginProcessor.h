@@ -7,6 +7,7 @@
 #pragma once
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <array>
+#include <map>
 #include <atomic>
 #include <limits>
 #include "Engine.h"
@@ -62,11 +63,15 @@ public:
     hz::Pattern pattern(int i) const;
     hz::Pattern current() const { return pattern(curPat.load()); }
     void setPattern(int i, const hz::Pattern &p);
-    void editCurrent(const std::function<void(hz::Pattern &)> &f);
+    void editCurrent(const std::function<void(hz::Pattern &)> &f, const juce::String &what = "EDIT");
     /* undo / redo of the pattern edits (the message thread's; quick runs of edits are one step) */
     bool undo();
     bool redo();
     std::vector<std::pair<int, hz::Pattern>> undoStack, redoStack;
+    std::vector<juce::String> undoLabels, redoLabels;   /* what each step of the history did */
+    std::atomic<uint32_t> solos{0};   /* a bit per track: only these play while any is set */
+    /* the pattern's variants A-D (kept with the project) */
+    std::map<int, std::array<std::unique_ptr<hz::Pattern>, 4>> variants;
     juce::uint32 lastUndoPush = 0;
     /* the eight encoders' parameters right now (the panel's page): MIDI CC 16-23 turn them */
     std::array<std::atomic<int>, 8> encParam{};
@@ -128,6 +133,9 @@ public:
     std::atomic<int> stepNow[hz::NTR];
     std::atomic<juce::uint32> flashUntil[hz::NTR];
     std::atomic<float> level[hz::NVOICE];
+    /* the step each track last really played (its condition true), and how many hits so far: the STUDIO lights it */
+    int firedStep(int t) const { return engine->fired[t].load(); }
+    uint32_t firedNum(int t) const { return engine->firedCount[t].load(); }
     std::atomic<float> mainLevel{0.0f}, gainReduction{0.0f};
     std::atomic<float> bpmNow{120.0f};
     std::atomic<int> patSteps{16};                   /* the playing pattern's length (steps of 1/16) */

@@ -16,6 +16,8 @@
 - The analog part: every voice with its own parts and slow drift, a warm-up, anti-aliased VCA saturation, supply sag, crosstalk and hiss (AGE in SETUP 2); an accent drives the whole voice
 - BD T-BRIDGE and XT T-BRIDGE: kick and toms from a struck bridged-T resonator, the classic analog circuit
 - STUDIO view: all twelve tracks as rows of steps with velocity, accent, locks and mutes, a strip of the main knobs per track
+- STUDIO: lock lanes like automation, a step inspector, micro timing and conditions shown on the trigs, trigs flashing when they really play, selections, solo and meters, track length dragged, pattern tiles and chains, variants A-D, grooves (also from a MIDI file), a pads view, the history
+- FUNC + MUTE / CHRO / SCNE: the SOUND, TRACK and PATTERN menus
 - KIT MORPH (fade between two kits), MUTATE per track, kits as files to share
 - Undo / redo, the computer keyboard as pads and keys, CC 16-23 for the encoders on any page, a pattern dragged out as MIDI, a WAV dropped on a pad, locks painted across steps
 - A new face: fine matte plastic, the case's edge and screws, one light for every part, glass over the screen, worn pads

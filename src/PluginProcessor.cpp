@@ -104,15 +104,17 @@ void HzProcessor::setPattern(int i, const Pattern &p)
     ++patVersion;
 }
 
-void HzProcessor::editCurrent(const std::function<void(Pattern &)> &f)
+void HzProcessor::editCurrent(const std::function<void(Pattern &)> &f, const juce::String &what)
 {
     {
         const auto now = juce::Time::getMillisecondCounter();
         const int cp = curPat.load();
         if (undoStack.empty() || now - lastUndoPush > 500 || undoStack.back().first != cp) {
             undoStack.emplace_back(cp, pattern(cp));
-            if (undoStack.size() > 64) undoStack.erase(undoStack.begin());
+            undoLabels.push_back(what);
+            if (undoStack.size() > 64) { undoStack.erase(undoStack.begin()); undoLabels.erase(undoLabels.begin()); }
             redoStack.clear();
+            redoLabels.clear();
         }
         lastUndoPush = now;
     }
@@ -129,6 +131,8 @@ bool HzProcessor::undo()
     const auto [i, p] = undoStack.back();
     undoStack.pop_back();
     redoStack.emplace_back(i, pattern(i));
+    redoLabels.push_back(undoLabels.empty() ? juce::String("EDIT") : undoLabels.back());
+    if (!undoLabels.empty()) undoLabels.pop_back();
     {
         const juce::SpinLock::ScopedLockType l(lock);
         pats[(size_t)i] = p;
@@ -144,6 +148,8 @@ bool HzProcessor::redo()
     const auto [i, p] = redoStack.back();
     redoStack.pop_back();
     undoStack.emplace_back(i, pattern(i));
+    undoLabels.push_back(redoLabels.empty() ? juce::String("EDIT") : redoLabels.back());
+    if (!redoLabels.empty()) redoLabels.pop_back();
     {
         const juce::SpinLock::ScopedLockType l(lock);
         pats[(size_t)i] = p;
@@ -435,7 +441,10 @@ void HzProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuffe
             e.perfAdd[tr_][q] = add;
         }
     e.fill.store(fillHeld.load());
-    e.muteMask.store(mutes.load());
+    {
+        const uint32_t so = solos.load();
+        e.muteMask.store(mutes.load() | (so != 0 ? ~so : 0u));
+    }
     e.ccFilter = ccFilter;
     t.ppq -= patStartPpq;   /* (the engine counts from the pattern's start) */
 
@@ -598,6 +607,17 @@ juce::ValueTree HzProcessor::projectTree() const
                 pt.addChild(c, -1, nullptr);
             }
         t.addChild(pt, -1, nullptr);
+        juce::ValueTree vt("VARIANTS");
+        for (auto &[pi, arr] : variants)
+            for (int k = 0; k < 4; ++k)
+                if (arr[(size_t)k]) {
+                    juce::ValueTree c("V");
+                    c.setProperty("i", pi, nullptr);
+                    c.setProperty("k", k, nullptr);
+                    c.setProperty("d", blob(arr[(size_t)k].get(), sizeof(Pattern)), nullptr);
+                    vt.addChild(c, -1, nullptr);
+                }
+        t.addChild(vt, -1, nullptr);
         juce::ValueTree pl("POOL");
         for (int i = 0; i < NPOOL; ++i)
             if (poolUi[i].used) {
@@ -642,6 +662,12 @@ void HzProcessor::loadProject(const juce::ValueTree &t)
         for (auto &p : pats) p.clear();
         for (auto c : t.getChildWithName("PATTERNS"))
             unblob(c.getProperty("d").toString(), &pats[(size_t)juce::jlimit(0, NPAT - 1, (int)c.getProperty("i"))], sizeof(Pattern));
+        variants.clear();
+        for (auto c : t.getChildWithName("VARIANTS")) {
+            auto p = std::make_unique<Pattern>();
+            if (unblob(c.getProperty("d").toString(), p.get(), sizeof(Pattern)))
+                variants[juce::jlimit(0, NPAT - 1, (int)c.getProperty("i"))][(size_t)juce::jlimit(0, 3, (int)c.getProperty("k"))] = std::move(p);
+        }
         for (auto &s : poolUi) s = PoolSound();
         for (auto c : t.getChildWithName("POOL"))
             unblob(c.getProperty("d").toString(), &poolUi[juce::jlimit(0, NPOOL - 1, (int)c.getProperty("i"))], sizeof(PoolSound));

@@ -136,6 +136,7 @@ void Engine::prepare(float sampleRate)
     sr = sampleRate;
     uint32_t s = unitSeed;
     auto r = [&]() { s = s * 1664525u + 1013904223u; return (float)(int32_t)s * (1.0f / 2147483648.0f); };
+    for (int i = 0; i < NTR; ++i) { fired[i].store(-1); firedCount[i].store(0); }
     for (int i = 0; i < NTR; ++i) {
         Voice &v = voice[i];
         v = Voice();
@@ -275,6 +276,7 @@ void Engine::fire(int track, int stepI, long k, float curve, bool retrig)
         if (!ok) return;
     }
     if (s.mute) return;   /* TRIG MUTE */
+    if (!retrig) { fired[track].store(stepI); firedCount[track].fetch_add(1); }
     if (s.type == TRIG_LOCK) {
         /* a trigless lock: the sound that plays changes, nothing new starts */
         for (float &l : lockNow[track]) l = NaN;
