@@ -2,6 +2,7 @@
  * Copyright (C) 2026 swtdr34mz (HERZRASEN) */
 #include "Panel.h"
 #include "Render.h"
+#include "Art.h"
 #include "DotFont.h"
 #include "BinaryData.h"
 #include <cmath>
@@ -78,7 +79,7 @@ const juce::Point<float> BADGE(1505.0f, 885.0f);
 juce::Point<float> padCentre(int t) { return {L::PAD_X[t % 4], L::PAD_Y[t / 4]}; }
 
 /* swtdr34mz's plaque: a small black badge screwed on, its cyan oscilloscope */
-void drawBadge(juce::Graphics &g, juce::Rectangle<float> b)
+[[maybe_unused]] void drawBadge(juce::Graphics &g, juce::Rectangle<float> b)
 {
     g.setColour(juce::Colour(0x90000000));
     g.fillRoundedRectangle(b.translated(1.5f, 2.5f), 4.0f);
@@ -531,6 +532,66 @@ struct Panel::StepKey : juce::Component
 /* ======================================================================================= Display === */
 /* the OLED: 128 x 64 pixels, pale blue, behind glass. Its header (the pattern, the tempo), the page's eight values
  * (a locked one inverted), its footer (the track, the machine, what was touched) */
+/* the screen's glass, one sheet over the whole window (the frame's print and the display behind it): the lamp's soft
+   wide reflection from the top left, a little brighter at the top, the bezel's shadow at the bottom, a smear, dust on
+   it. In panel units, so the display's part and the frame's part are one surface. */
+void glassSheen(juce::Graphics &g, juce::Rectangle<float> w, juce::Rectangle<float> area)
+{
+    g.saveState();
+    g.reduceClipRegion(area.getSmallestIntegerContainer());
+    juce::Path wp;
+    wp.addRoundedRectangle(w, 10.0f);
+    g.reduceClipRegion(wp);
+    const juce::Colour wh = juce::Colours::white;
+    g.setGradientFill(juce::ColourGradient(wh.withAlpha(0.08f), 0.0f, w.getY(), wh.withAlpha(0.0f), 0.0f, w.getY() + w.getHeight() * 0.5f, false));
+    g.fillRect(w);
+    {   /* the lamp: a long soft oval lying across the top left */
+        const juce::Point<float> c(w.getX() + w.getWidth() * 0.30f, w.getY() + w.getHeight() * 0.20f);
+        g.saveState();
+        g.addTransform(juce::AffineTransform::scale(1.0f, 0.42f, c.x, c.y).rotated(-0.42f, c.x, c.y));
+        juce::ColourGradient lg(wh.withAlpha(0.2f), c.x, c.y, wh.withAlpha(0.0f), c.x + w.getWidth() * 0.62f, c.y, true);
+        lg.addColour(0.35, wh.withAlpha(0.1f));
+        g.setGradientFill(lg);
+        g.fillEllipse(c.x - w.getWidth() * 0.62f, c.y - w.getWidth() * 0.62f, w.getWidth() * 1.24f, w.getWidth() * 1.24f);
+        g.restoreState();
+    }
+    {   /* a faint second reflection (the room's window) at the right */
+        const juce::Point<float> c(w.getRight() - w.getWidth() * 0.14f, w.getY() + w.getHeight() * 0.62f);
+        juce::ColourGradient rg(wh.withAlpha(0.03f), c.x, c.y, wh.withAlpha(0.0f), c.x + w.getWidth() * 0.22f, c.y, true);
+        g.setGradientFill(rg);
+        g.fillEllipse(c.x - w.getWidth() * 0.22f, c.y - w.getWidth() * 0.22f, w.getWidth() * 0.44f, w.getWidth() * 0.44f);
+    }
+    /* the bezel's shadow on the glass: bottom and right a little */
+    g.setGradientFill(juce::ColourGradient(juce::Colour(0x00000000), 0.0f, w.getBottom() - 16.0f, juce::Colour(0x70000000), 0.0f, w.getBottom(), false));
+    g.fillRect(w.withTop(w.getBottom() - 16.0f));
+    g.setGradientFill(juce::ColourGradient(juce::Colour(0x00000000), w.getRight() - 10.0f, 0.0f, juce::Colour(0x48000000), w.getRight(), 0.0f, false));
+    g.fillRect(w.withLeft(w.getRight() - 10.0f));
+    /* a smear where a thumb wiped it */
+    juce::Random sr(0x5A1E);
+    for (int i = 0; i < 9; ++i) {
+        const float x = w.getX() + w.getWidth() * (0.58f + 0.2f * sr.nextFloat()), y = w.getY() + w.getHeight() * (0.55f + 0.3f * sr.nextFloat());
+        const float rr = 7.0f + 10.0f * sr.nextFloat();
+        g.setGradientFill(juce::ColourGradient(wh.withAlpha(0.018f), x, y, wh.withAlpha(0.0f), x + rr, y, true));
+        g.fillEllipse(x - rr, y - rr * 0.6f, rr * 2.0f, rr * 1.2f);
+    }
+    /* two hairline scratches */
+    g.setColour(wh.withAlpha(0.06f));
+    g.drawLine(w.getX() + 60.0f, w.getY() + 190.0f, w.getX() + 112.0f, w.getY() + 176.0f, 0.35f);
+    g.drawLine(w.getX() + 236.0f, w.getY() + 58.0f, w.getX() + 262.0f, w.getY() + 71.0f, 0.3f);
+    /* dust on the glass: more toward the edges and the bottom */
+    juce::Random dr(0xD0D0);
+    for (int i = 0; i < 140; ++i) {
+        const float fx = dr.nextFloat(), fy = dr.nextFloat();
+        const float edge = juce::jmin(juce::jmin(fx, 1.0f - fx), juce::jmin(fy, 1.0f - fy));
+        if (dr.nextFloat() < edge * 3.0f + (1.0f - fy) * 0.4f) continue;
+        const float sz = 0.35f + dr.nextFloat() * (dr.nextFloat() < 0.12f ? 1.3f : 0.55f);
+        const float x = w.getX() + fx * w.getWidth(), y = w.getY() + fy * w.getHeight();
+        g.setColour(juce::Colour::fromFloatRGBA(0.85f, 0.86f, 0.88f, 0.12f + 0.3f * dr.nextFloat()));
+        g.fillEllipse(x, y, sz, sz * (0.7f + 0.3f * dr.nextFloat()));
+    }
+    g.restoreState();
+}
+
 struct Panel::Display : juce::Component
 {
     Panel &panel;
@@ -644,9 +705,13 @@ struct Panel::Display : juce::Component
                     }
         }
         g.drawImage(lit, b);
+        /* the glass over it: the same sheet as over the frame (drawn once into a picture) */
         if (dfui::stale(glass, glassScale, density)) {
             const float sc = dfui::madeAt(glass, glassScale, density);
-            glass = dfui::renderGlass(b.getWidth(), b.getHeight(), sc, 4711u);
+            glass = juce::Image(juce::Image::ARGB, juce::jmax(1, (int)std::ceil(b.getWidth() * sc)), juce::jmax(1, (int)std::ceil(b.getHeight() * sc)), true);
+            juce::Graphics gg(glass);
+            gg.addTransform(juce::AffineTransform::translation(-(float)getX(), -(float)getY()).scaled(sc));
+            glassSheen(gg, L::SCREEN, getBounds().toFloat());
             glassScale = sc;
         }
         g.drawImage(glass, b);
@@ -1386,28 +1451,57 @@ void Panel::poll()
 /* ---------------------------------------------------------------------------------------- the picture */
 juce::Image Panel::makeBackground(float sc)
 {
-    std::vector<juce::Point<float>> hot;
-    for (auto *k : keys) hot.push_back(k->getBounds().toFloat().getCentre());
-    for (auto *pd : pads) hot.push_back(pd->getBounds().toFloat().getCentre());
-    auto &zs = dfui::faceZones();
-    /* matte black powder coat */
-    zs.base[0] = 0.030f, zs.base[1] = 0.031f, zs.base[2] = 0.034f;
-    zs.zones.clear();
-    juce::Image img = dfui::renderFace((float)W, (float)H, sc, hot);
+    /* the face: a black powder coat (BA-55's and F1VE's finish), the desk lamp above the top left as a broad soft
+       brightening in the matte coat */
+    juce::Image img = fb_art::powderFace(W, H, sc, juce::Colour(0xff161719), 0.16f, -0.22f).convertedToFormat(juce::Image::ARGB);
     dfui::addFingerprints(img, sc, {{1250, 560}, {300, 720}, {980, 700}, {1440, 300}, {600, 420}, {160, 820}}, 2021u);
     juce::Graphics g(img);
     g.addTransform(juce::AffineTransform::scale(sc));
     /* the screen's frame: a black glass bezel set into the panel */
     {
         auto f = L::SCREEN;
-        g.setColour(juce::Colour(0x70000000));
-        g.fillRoundedRectangle(f.translated(1.5f, 2.5f), 7.0f);
-        g.setGradientFill(juce::ColourGradient(juce::Colour(0xff101114), f.getX(), f.getY(), juce::Colour(0xff050506), f.getX(), f.getBottom(), false));
-        g.fillRoundedRectangle(f, 7.0f);
-        g.setColour(juce::Colours::white.withAlpha(0.09f));
-        g.drawRoundedRectangle(f.reduced(0.6f), 7.0f, 0.9f);
+        const auto outer = f.expanded(4.0f);
+        /* the cut in the panel: its chamfer catches the lamp at the top left, falls dark at the bottom right */
+        juce::Path ring;
+        ring.addRoundedRectangle(outer, 13.0f);
+        ring.addRoundedRectangle(f, 10.0f);
+        ring.setUsingNonZeroWinding(false);
+        g.setGradientFill(juce::ColourGradient(juce::Colour(0xff4c4f54), outer.getX(), outer.getY(), juce::Colour(0xff08090a), outer.getRight(), outer.getBottom(), false));
+        g.fillPath(ring);
+        /* the chamfer's highlight: only here and there along the top and left, as a real edge does it */
+        {
+            juce::Random hr(0xC4A7);
+            for (float x = outer.getX() + 12.0f; x < outer.getRight() - 12.0f; x += 3.0f) {
+                const float k = 1.0f - (x - outer.getX()) / outer.getWidth();
+                const float a = juce::jmax(0.0f, 0.10f + 0.34f * k * k + 0.10f * (hr.nextFloat() - 0.5f));
+                g.setColour(juce::Colours::white.withAlpha(a));
+                g.fillRect(x, outer.getY() + 0.8f, 3.2f, 0.9f);
+            }
+            for (float y = outer.getY() + 12.0f; y < outer.getBottom() - 12.0f; y += 3.0f) {
+                const float k = 1.0f - (y - outer.getY()) / outer.getHeight();
+                g.setColour(juce::Colours::white.withAlpha(juce::jmax(0.0f, 0.05f + 0.22f * k * k + 0.08f * (hr.nextFloat() - 0.5f))));
+                g.fillRect(outer.getX() + 0.8f, y, 0.9f, 3.2f);
+            }
+        }
+        /* the glass sheet in it: black, its polished edge a fine line, the bezel's shadow inside the top edge */
+        g.setGradientFill(juce::ColourGradient(juce::Colour(0xff0e0f12), f.getX(), f.getY(), juce::Colour(0xff060607), f.getX(), f.getBottom(), false));
+        g.fillRoundedRectangle(f, 10.0f);
+        g.setGradientFill(juce::ColourGradient(juce::Colour(0x80000000), 0.0f, f.getY(), juce::Colour(0x00000000), 0.0f, f.getY() + 7.0f, false));
+        g.fillRoundedRectangle(f.withHeight(9.0f), 10.0f);
+        g.setGradientFill(juce::ColourGradient(juce::Colours::white.withAlpha(0.16f), f.getX(), f.getY(), juce::Colours::white.withAlpha(0.03f), f.getRight(), f.getBottom(), false));
+        g.drawRoundedRectangle(f.reduced(1.2f), 9.0f, 0.7f);
+        /* the light sensor's little slots under the glass, top middle */
+        for (int i = 0; i < 2; ++i) {
+            const float x = f.getCentreX() - 15.0f + (float)i * 18.0f;
+            g.setColour(juce::Colour(0xff1d1f23));
+            g.fillRoundedRectangle(x, f.getY() + 9.0f, 12.0f, 2.2f, 1.0f);
+        }
+        /* the display's own black frame under the glass */
+        g.setColour(juce::Colour(0xff030304));
+        g.fillRoundedRectangle(L::OLED.expanded(5.0f, 4.0f), 2.5f);
         text(g, "12 Track Drum Computer & Sampler", f.getCentreX(), f.getY() + 24.0f, 9.5f, PRINT_W, false, 300.0f);
         drawName(g, f.getX() + 34.0f, f.getBottom() - 32.0f);
+        glassSheen(g, f, f);
     }
     /* the back panel's sockets, printed along the top edge */
     const char *const JACK[13] = {"Headphones", "Main Out", "Ext In", "BD SD", "RS/CP BT", "LT MT/HT", "CH/OH CY/CB", "Audio In",
@@ -1479,8 +1573,43 @@ juce::Image Panel::makeBackground(float sc)
         for (int s = gr[0]; s <= gr[1]; ++s) text(g, TR_SHORT[s], L::stepX(s), y + 14.0f, 9.0f, MINT, true, 60.0f);
     }
     for (int i = 0; i < 4; ++i) text(g, juce::String(i + 1) + ":4", 1458.0f + 21.0f * (float)i, 748.0f, 7.5f, PRINT_W, true, 30.0f);
-    drawBadge(g, juce::Rectangle<float>(150.0f, 34.0f).withCentre(L::BADGE));
-    dfui::drawDust(g, juce::Rectangle<float>(0, 0, (float)W, (float)H), 160, 77u, sc);
+    /* the maker's logo (the real one), printed above the screen */
+    {
+        const auto tag = juce::ImageCache::getFromMemory(BinaryData::swtdr34mztag_png, BinaryData::swtdr34mztag_pngSize);
+        if (tag.isValid()) {
+            const auto r = juce::Rectangle<float>(215.0f, 215.0f * (float)tag.getHeight() / (float)tag.getWidth()).withCentre({L::SCREEN.getCentreX(), 72.0f});
+            g.setOpacity(0.92f);
+            g.drawImage(tag, r, juce::RectanglePlacement::centred);
+            g.setOpacity(1.0f);
+        }
+    }
+    /* dust: fine specks and a few fibres on the coat, only between the parts (none on a knob, key, pad or the glass),
+       gathering toward the bottom and in the gaps */
+    {
+        std::vector<juce::Rectangle<float>> parts;
+        for (auto *c : getChildren()) if (c->getWidth() < 400 && c->getHeight() < 300) parts.push_back(c->getBounds().toFloat().expanded(2.0f));
+        parts.push_back(L::SCREEN.expanded(6.0f));
+        auto clear = [&](juce::Point<float> q) { for (auto &pr : parts) if (pr.contains(q)) return false; return true; };
+        juce::Random dr(0xD057);
+        for (int i = 0; i < 3200; ++i) {
+            const juce::Point<float> q(14.0f + dr.nextFloat() * ((float)W - 28.0f), 14.0f + dr.nextFloat() * ((float)H - 28.0f));
+            if (dr.nextFloat() > 0.45f + 0.55f * q.y / (float)H || !clear(q)) continue;
+            const float sz = 0.7f + dr.nextFloat() * (dr.nextFloat() < 0.1f ? 1.8f : 0.8f);
+            g.setColour(juce::Colour::fromFloatRGBA(0.82f, 0.80f, 0.76f, 0.18f + 0.34f * dr.nextFloat()));
+            g.fillEllipse(q.x, q.y, sz, sz * (0.65f + 0.35f * dr.nextFloat()));
+        }
+        for (int i = 0; i < 26; ++i) {   /* fibres */
+            const juce::Point<float> q(30.0f + dr.nextFloat() * ((float)W - 60.0f), 40.0f + dr.nextFloat() * ((float)H - 80.0f));
+            if (!clear(q)) continue;
+            const float a = dr.nextFloat() * 6.283f, len = 4.0f + dr.nextFloat() * 10.0f;
+            juce::Path fp;
+            fp.startNewSubPath(q);
+            fp.quadraticTo(q.x + std::cos(a) * len * 0.5f + dr.nextFloat() * 3.0f - 1.5f, q.y + std::sin(a) * len * 0.5f + dr.nextFloat() * 3.0f - 1.5f,
+                           q.x + std::cos(a + 0.4f) * len, q.y + std::sin(a + 0.4f) * len);
+            g.setColour(juce::Colour::fromFloatRGBA(0.78f, 0.77f, 0.75f, 0.12f + 0.12f * dr.nextFloat()));
+            g.strokePath(fp, juce::PathStrokeType(0.25f + 0.2f * dr.nextFloat()));
+        }
+    }
     dfui::drawScratches(g, juce::Rectangle<float>(40, 300, 1500, 560), 5, 31u, false);
     return img;
 }

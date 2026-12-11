@@ -68,13 +68,15 @@ juce_add_plugin(Herzrasen
 
 juce_add_binary_data(HerzrasenData SOURCES
     fonts/FiraSans-SemiBold.ttf
-    fonts/FiraSans-Bold.ttf)
+    fonts/FiraSans-Bold.ttf
+    res/swtdr34mz-tag.png)
 
 set(HZ_SOURCES
     src/PluginProcessor.cpp
     src/PluginEditor.cpp
     src/ui/Panel.cpp
     src/ui/Render.cpp
+    src/ui/Art.cpp
     src/Presets.cpp
     dsp/Engine.cpp
     dsp/Machines.cpp
