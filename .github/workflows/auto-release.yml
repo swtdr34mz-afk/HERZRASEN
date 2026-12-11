@@ -52,7 +52,10 @@ jobs:
           vf, cm = pathlib.Path("VERSION"), pathlib.Path("CMakeLists.txt")
           pv = r"^(project\(\S+ VERSION )([0-9.]+)"
           cur = vf.read_text().strip() if vf.exists() else re.search(pv, cm.read_text(), re.M).group(2)
-          if os.environ["OUT"] == "no":
+          if cur in ("0.0.0", "0.0", "0"):
+              # the placeholder of a new repo is never a release: the first one is 1.0.0 ([major]) or 0.1.0
+              new = "1.0.0" if "[major]" in body else "0.1.0"
+          elif os.environ["OUT"] == "no":
               # VERSION raised by hand and not out yet: that number; its own section, if there is one, wins
               if re.search(r"^## " + re.escape(cur) + r"\s*$", t, re.M): raise SystemExit
               new = cur
@@ -72,6 +75,7 @@ jobs:
           done
           v=$(ver)
           [ -n "$v" ] || { echo "VERSION is empty"; exit 1; }
+          case "$v" in 0.0.0|0.0|0) echo "VERSION is still the placeholder 0.0.0: no release"; exit 1;; esac
           if gh release view "v$v" >/dev/null 2>&1; then echo "v$v is out already"; exit 0; fi
           awk -v v="$v" '$0 ~ "^## " { on = ($2 == v); next } on' CHANGES.md > notes.md || true
           [ -s notes.md ] || echo "Version $v" > notes.md
