@@ -1,6 +1,8 @@
 # Changes
 
 ## Unreleased
+
+## 1.0.1
 - Own names for all 33 machines (e.g. BD PUNCH, SD CRACK, HH SIX); projects and kits load as before
 - Own key names: STEP, SYNTH, SAMPLE, FILTER (page keys), KEYS, SCENE, MACRO, QUICK, REPEAT, Macro Amount
 
