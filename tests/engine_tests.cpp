@@ -1,0 +1,274 @@
+/* SPDX-License-Identifier: MPL-2.0
+ * Copyright (C) 2026 swtdr34mz (HERZRASEN) */
+/* HERZRASEN's engine tests, without JUCE: every machine on every track that may run it, at three rates; the shared
+ * voices; the envelopes; the sequencer (steps, length, speed, micro timing, retrigs, every trig condition, parameter
+ * locks, trigless locks); the LFO; the hearing safety; no work when nothing plays. */
+#include "Engine.h"
+#include <cmath>
+#include <cstdio>
+#include <memory>
+#include <vector>
+
+using namespace hz;
+static int fails = 0, checks = 0;
+#define CHECK(c, ...) do { ++checks; if (!(c)) { ++fails; std::printf("FAIL %s:%d: ", __FILE__, __LINE__); std::printf(__VA_ARGS__); std::printf("\n"); } } while (0)
+
+struct Out { std::vector<float> l, r; float peak = 0; bool finite = true; };
+static Out run(Engine &e, float sr, float sec, Transport tr = {})
+{
+    Out o;
+    const int n = (int)(sr * sec), B = 256;
+    o.l.resize((size_t)n); o.r.resize((size_t)n);
+    for (int i = 0; i < n; i += B) {
+        const int m = std::min(B, n - i);
+        e.process(o.l.data() + i, o.r.data() + i, m, tr);
+        if (tr.playing) tr.ppq += m * tr.bpm / 60.0 / sr;
+    }
+    for (int i = 0; i < n; ++i) {
+        if (!std::isfinite(o.l[(size_t)i]) || !std::isfinite(o.r[(size_t)i])) o.finite = false;
+        o.peak = std::max(o.peak, std::max(std::fabs(o.l[(size_t)i]), std::fabs(o.r[(size_t)i])));
+    }
+    return o;
+}
+static float rms(const Out &o, float sr, float a, float b)
+{
+    double s = 0; int n = 0;
+    for (int i = (int)(a * sr); i < (int)(b * sr) && i < (int)o.l.size(); ++i, ++n) s += o.l[(size_t)i] * o.l[(size_t)i];
+    return n ? (float)std::sqrt(s / n) : 0.0f;
+}
+/* the hits in a stretch: onsets above a threshold after silence */
+static int onsets(const Out &o, float sr, float thr = 0.02f)
+{
+    /* 1 ms peaks; a hit: above thr, after 8 ms below a third of it */
+    const int w = (int)(sr * 0.001f);
+    int c = 0, below = 99;
+    bool in = false;
+    for (size_t i = 0; i + (size_t)w <= o.l.size(); i += (size_t)w) {
+        float pk = 0;
+        for (int j = 0; j < w; ++j) pk = std::max(pk, std::fabs(o.l[i + (size_t)j]));
+        if (pk > thr && !in) { ++c; in = true; }
+        below = pk < thr * 0.33f ? below + 1 : 0;
+        if (below >= 8) in = false;
+    }
+    return c;
+}
+static std::unique_ptr<Engine> fresh(float sr)
+{
+    auto e = std::make_unique<Engine>();
+    e->prepare(sr);
+    return e;
+}
+/* a short sound on a track for the sequencer tests */
+static void shortKit(Engine &e)
+{
+    for (int t = 0; t < NTR; ++t) e.setParam(pidx(t, TP_A_HLD), 0.0f), e.setParam(pidx(t, TP_A_DEC), 0.2f);
+}
+
+int main()
+{
+    /* every machine, every track that may run it, three rates: it sounds, stays finite, under -3 dBFS, dies away */
+    for (float sr : {44100.0f, 48000.0f, 96000.0f}) {
+        for (int t = 0; t < NTR; ++t)
+            for (int m : machinesFor(t)) {
+                if (m == M_DISABLE) continue;
+                auto e = fresh(sr);
+                e->setMachine(t, m);
+                e->hit(t, 1.0f);
+                const Out o = run(*e, sr, 3.0f);
+                CHECK(o.finite, "%s on %s at %.0f: not finite", MACH_NAME[m], TR_SHORT[t], sr);
+                CHECK(o.peak > 0.02f, "%s on %s at %.0f: silent (%.4f)", MACH_NAME[m], TR_SHORT[t], sr, o.peak);
+                CHECK(o.peak <= 0.709f, "%s on %s at %.0f: too loud (%.3f)", MACH_NAME[m], TR_SHORT[t], sr, o.peak);
+                if (m != M_UT_IMPULSE)
+                    CHECK(rms(o, sr, 2.8f, 3.0f) < rms(o, sr, 0.0f, 0.2f) * 0.5f, "%s on %s: doesn't fade", MACH_NAME[m], TR_SHORT[t]);
+            }
+    }
+    const float SR = 48000.0f;
+    /* nothing plays: no voice runs after the sound is gone */
+    {
+        auto e = fresh(SR);
+        for (int t = 0; t < NTR; ++t) e->hit(t, 1.0f);
+        run(*e, SR, 6.0f);
+        int act = 0;
+        for (int v = 0; v < NVOICE; ++v) act += e->voiceAt(v).active ? 1 : 0;
+        CHECK(act == 0, "%d voices still running after the sounds died", act);
+    }
+    /* a shared voice: OH cuts CH (and plays) */
+    {
+        auto e = fresh(SR);
+        e->hit(T_CH, 1.0f);
+        run(*e, SR, 0.005f);
+        e->hit(T_OH, 1.0f);
+        CHECK(e->voiceAt(TR_VOICE[T_OH]).track == T_OH, "OH didn't take the shared voice");
+        CHECK(TR_VOICE[T_CH] == TR_VOICE[T_OH] && TR_VOICE[T_RS] == TR_VOICE[T_CP] && TR_VOICE[T_BD] != TR_VOICE[T_SD], "voice map");
+    }
+    /* long envelopes really last: machine decay and amp decay at the top, the kick still sounds after a second */
+    {
+        auto e = fresh(SR);
+        e->setParam(pidx(T_BD, TP_SRC3), 1.0f);
+        e->hit(T_BD, 1.0f);
+        const Out o = run(*e, SR, 1.5f);
+        CHECK(rms(o, SR, 1.0f, 1.2f) > 0.01f, "an endless BD decay stopped (%.4f)", rms(o, SR, 1.0f, 1.2f));
+    }
+    /* the amp envelope: a short hold and decay shortens the sound */
+    {
+        auto a = fresh(SR), b = fresh(SR);
+        b->setParam(pidx(T_SD, TP_A_HLD), 0.0f); b->setParam(pidx(T_SD, TP_A_DEC), 0.15f);
+        a->hit(T_SD, 1.0f); b->hit(T_SD, 1.0f);
+        const Out oa = run(*a, SR, 0.4f), ob = run(*b, SR, 0.4f);
+        CHECK(rms(ob, SR, 0.1f, 0.3f) < rms(oa, SR, 0.1f, 0.3f) * 0.5f, "the amp decay doesn't shorten the snare");
+    }
+    /* the sample layer: a built-in sample plays on a disabled machine */
+    {
+        auto e = fresh(SR);
+        e->setMachine(T_CP, M_DISABLE);
+        e->setParam(pidx(T_CP, TP_S_SMP), choiceValue(3, NSLOT));
+        e->hit(T_CP, 1.0f);
+        const Out o = run(*e, SR, 0.3f);
+        CHECK(o.peak > 0.05f && o.finite, "the sample layer is silent (%.4f)", o.peak);
+    }
+    /* every filter type sounds and stays finite with the resonance up */
+    for (int f = 0; f < NFILT; ++f) {
+        auto e = fresh(SR);
+        e->setParam(pidx(T_SD, TP_F_TYP), choiceValue(f, NFILT));
+        e->setParam(pidx(T_SD, TP_F_FRQ), 0.6f);
+        e->setParam(pidx(T_SD, TP_F_RES), 1.0f);
+        e->setParam(pidx(T_SD, TP_F_ENV), 1.0f);
+        e->hit(T_SD, 1.0f);
+        const Out o = run(*e, SR, 0.5f);
+        CHECK(o.finite && o.peak > 0.005f && o.peak <= 0.709f, "filter %s: %.4f", FILT_NAME[f], o.peak);
+    }
+    /* the sequencer: four trigs in a bar, four hits */
+    Transport tr{true, 0.0, 120.0};
+    {
+        auto e = fresh(SR);
+        shortKit(*e);
+        for (int s : {0, 4, 8, 12}) e->pat.t[T_BD].s[s].type = TRIG_NOTE;
+        const Out o = run(*e, SR, 1.99f, tr);
+        CHECK(onsets(o, SR) == 4, "four trigs, %d hits", onsets(o, SR));
+    }
+    /* the track's length: 3 steps, one trig - in 16 steps it plays 6 times (0, 3, 6, 9, 12, 15) */
+    {
+        auto e = fresh(SR);
+        shortKit(*e);
+        e->pat.t[T_CB].length = 3;
+        e->pat.t[T_CB].s[0].type = TRIG_NOTE;
+        const Out o = run(*e, SR, 1.999f, tr);
+        CHECK(onsets(o, SR) == 6, "length 3: %d hits", onsets(o, SR));
+    }
+    /* the track's speed: 2x plays a 16-step bar twice */
+    {
+        auto e = fresh(SR);
+        shortKit(*e);
+        e->pat.t[T_BD].speed = 6;
+        e->pat.t[T_BD].s[0].type = TRIG_NOTE;
+        const Out o = run(*e, SR, 1.999f, tr);
+        CHECK(onsets(o, SR) == 2, "speed 2x: %d hits", onsets(o, SR));
+    }
+    /* micro timing: +12/24 moves the hit half a step later */
+    {
+        auto e = fresh(SR);
+        shortKit(*e);
+        e->pat.t[T_BD].s[4].type = TRIG_NOTE;
+        e->pat.t[T_BD].s[4].micro = 12;
+        const Out o = run(*e, SR, 0.8f, tr);
+        int first = -1;
+        for (size_t i = 0; i < o.l.size(); ++i) if (std::fabs(o.l[i]) > 0.01f) { first = (int)i; break; }
+        const int want = (int)((4.5 * 0.125) * SR);
+        CHECK(std::abs(first - want) < 100, "micro timing: hit at %d, want %d", first, want);
+    }
+    /* retrigs: 1/32 over one step = 2 hits per step */
+    {
+        auto e = fresh(SR);
+        shortKit(*e);
+        e->setParam(pidx(T_RS, TP_A_DEC), 0.05f);
+        Step &s = e->pat.t[T_RS].s[0];
+        s.type = TRIG_NOTE; s.retrig = 1; s.rtrRate = 12; s.rtrLen = 8;   /* 32 per whole note, two steps */
+        const Out o = run(*e, SR, 1.999f, tr);
+        CHECK(onsets(o, SR, 0.01f) == 4, "retrig 1/32 over two steps: %d hits", onsets(o, SR, 0.01f));
+    }
+    /* trig conditions over eight loops of a one-step track */
+    auto condCount = [&](uint8_t c, uint8_t a, uint8_t b, bool fill) {
+        auto e = fresh(SR);
+        shortKit(*e);
+        e->fill.store(fill);
+        for (int t : {T_BD, T_SD}) e->pat.t[t].length = 4;
+        Step &s = e->pat.t[T_SD].s[0];
+        s.type = TRIG_NOTE; s.cond = c; s.condA = a; s.condB = b;
+        e->muteMask.store(1u << T_BD);
+        const Out o = run(*e, SR, 3.999f, tr);   /* 4 s at 120 BPM = 32 steps = 8 loops of 4 */
+        return onsets(o, SR);
+    };
+    CHECK(condCount(C_NONE, 0, 0, false) == 8, "no condition: %d", condCount(C_NONE, 0, 0, false));
+    CHECK(condCount(C_AB, 1, 2, false) == 4, "1:2: %d", condCount(C_AB, 1, 2, false));
+    CHECK(condCount(C_AB, 3, 4, false) == 2, "3:4: %d", condCount(C_AB, 3, 4, false));
+    CHECK(condCount(C_1ST, 0, 0, false) == 1, "1ST: %d", condCount(C_1ST, 0, 0, false));
+    CHECK(condCount(C_N1ST, 0, 0, false) == 7, "not 1ST: %d", condCount(C_N1ST, 0, 0, false));
+    CHECK(condCount(C_FILL, 0, 0, true) == 8 && condCount(C_FILL, 0, 0, false) == 0, "FILL");
+    CHECK(condCount(C_NFILL, 0, 0, true) == 0 && condCount(C_NFILL, 0, 0, false) == 8, "not FILL");
+    {
+        int tot = 0;
+        for (int i = 0; i < 10; ++i) tot += condCount(C_PCT, 10, 0, false);   /* 50 % */
+        CHECK(tot > 20 && tot < 60, "50 %%: %d of 80", tot);
+    }
+    /* PRE: step 2 (1:2) then step 0 of the next loop with PRE follows it */
+    {
+        auto e = fresh(SR);
+        shortKit(*e);
+        TrackSeq &ts = e->pat.t[T_SD];
+        ts.length = 4;
+        ts.s[0].type = TRIG_NOTE; ts.s[0].cond = C_PRE;
+        ts.s[2].type = TRIG_NOTE; ts.s[2].cond = C_AB; ts.s[2].condA = 1; ts.s[2].condB = 2;
+        const Out o = run(*e, SR, 3.999f, tr);
+        /* step 2 plays in loops 0, 2, 4, 6 (4 hits); PRE on step 0 follows the loop before: loops 1, 3, 5, 7 (4 hits) */
+        CHECK(onsets(o, SR) == 8, "PRE: %d hits", onsets(o, SR));
+    }
+    /* a parameter lock: the step with TUN locked up sounds higher than the plain one */
+    {
+        auto e = fresh(SR);
+        e->setMachine(T_SD, M_SY_DUAL_VCO);
+        e->setParam(pidx(T_SD, TP_A_HLD), 0.0f); e->setParam(pidx(T_SD, TP_A_DEC), 0.3f);
+        TrackSeq &ts = e->pat.t[T_SD];
+        ts.s[0].type = TRIG_NOTE;
+        ts.s[4].type = TRIG_NOTE; ts.s[4].setLock(TP_SRC0, 0.75f);
+        const Out o = run(*e, SR, 1.0f, tr);
+        auto zc = [&](float a0) { int c = 0; for (int i = (int)(a0 * SR); i < (int)((a0 + 0.04f) * SR); ++i) c += (o.l[(size_t)i] > 0) != (o.l[(size_t)i - 1] > 0); return c; };
+        CHECK(zc(0.505f) > zc(0.005f) * 1.6f, "the TUN lock: %d vs %d crossings", zc(0.505f), zc(0.005f));
+    }
+    /* a trigless lock: the playing sound changes (VOL to zero), nothing new starts */
+    {
+        auto e = fresh(SR);
+        e->setMachine(T_SD, M_SY_DUAL_VCO);
+        e->setParam(pidx(T_SD, TP_SRC2), 1.0f); e->setParam(pidx(T_SD, TP_SRC3), 1.0f);
+        TrackSeq &ts = e->pat.t[T_SD];
+        ts.s[0].type = TRIG_NOTE;
+        ts.s[4].type = TRIG_LOCK; ts.s[4].setLock(TP_A_VOL, 0.0f);
+        const Out o = run(*e, SR, 0.9f, tr);
+        CHECK(rms(o, SR, 0.3f, 0.45f) > 0.01f && rms(o, SR, 0.55f, 0.85f) < 0.002f, "trigless lock: %.4f / %.4f",
+              rms(o, SR, 0.3f, 0.45f), rms(o, SR, 0.55f, 0.85f));
+    }
+    /* the LFO: a square on VOL makes the endless tone pump */
+    {
+        auto e = fresh(SR);
+        e->setMachine(T_SD, M_SY_DUAL_VCO);
+        e->setParam(pidx(T_SD, TP_SRC2), 1.0f); e->setParam(pidx(T_SD, TP_SRC3), 1.0f);
+        e->setParam(pidx(T_SD, TP_L_DST), choiceValue(1 + TP_A_VOL, NLFODST + 1));
+        e->setParam(pidx(T_SD, TP_L_WAV), choiceValue(W_SQR, NWAV));
+        e->setParam(pidx(T_SD, TP_L_DEP), 0.0f);
+        e->hit(T_SD, 1.0f);
+        const Out o = run(*e, SR, 2.0f);
+        float lo = 1, hi = 0;
+        for (float a0 = 0.2f; a0 < 1.9f; a0 += 0.05f) { const float r = rms(o, SR, a0, a0 + 0.03f); lo = std::min(lo, r); hi = std::max(hi, r); }
+        CHECK(hi > 0.02f && lo < hi * 0.2f, "the LFO doesn't move VOL: %.4f..%.4f", lo, hi);
+    }
+    /* hearing safety: every knob at the top, every track at once, FX feedback up - finite, under -3 dBFS */
+    {
+        auto e = fresh(SR);
+        for (int p = 0; p < numParams(); ++p)
+            if (params()[(size_t)p].kind != K_MACH && params()[(size_t)p].kind != K_BPM) e->setParam(p, 1.0f);
+        for (int t = 0; t < NTR; ++t) e->pat.t[t].s[0].type = TRIG_NOTE, e->pat.t[t].s[0].accent = 1;
+        const Out o = run(*e, SR, 4.0f, tr);
+        CHECK(o.finite && o.peak <= 0.709f, "all knobs up: finite %d, peak %.3f", o.finite, o.peak);
+    }
+    std::printf("%d checks, %d failed\n", checks, fails);
+    return fails ? 1 : 0;
+}

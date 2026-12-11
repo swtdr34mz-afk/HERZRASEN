@@ -1,0 +1,243 @@
+/* SPDX-License-Identifier: MPL-2.0
+ * Copyright (C) 2026 swtdr34mz (HERZRASEN) */
+/* HERZRASEN's engine, without JUCE.
+ *
+ * The sound: eight voices for twelve tracks (a track on a shared voice cuts its partner off). Each voice runs its
+ * track's MACHINE (the analog-style drum models: bass drums, snares, rims, clap, toms, hats, cymbals, cowbells, the
+ * two-oscillator, chip and raw synths, noise and impulse), layers a sample under it, drives it, filters it (seven
+ * types, an ADSR envelope), shapes it with the amp envelope (attack, hold, decay), pans it and sends it to the delay
+ * and the reverb. Each unit has its own small tolerances and every hit is a little different, like real parts.
+ * The FX track: a tempo-synced delay, a reverb, the distortion and the compressor on the main bus, its own LFO.
+ *
+ * The sequencer (the Elektron way): every track up to 64 steps with its own length and speed; trigs and trigless
+ * locks; per trig its velocity, note, length, micro timing, retrigs, accent, a trig condition (probability, FILL,
+ * PRE, NEI, 1ST, A:B and their opposites) and up to NLOCK parameter locks of the track's five pages. */
+#pragma once
+#include "Params.h"
+#include <array>
+#include <atomic>
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace hz
+{
+constexpr int NSTEP = 64, NLOCK = 16, NSLOT = 128, NBUILTIN = 16;
+
+enum Cond : uint8_t { C_NONE, C_PCT, C_FILL, C_NFILL, C_PRE, C_NPRE, C_NEI, C_NNEI, C_1ST, C_N1ST, C_AB, NCOND };
+extern const uint8_t PCT_VALUES[21];       /* the probability condition's steps: 1, 2, 4 ... 99 % */
+extern const float SPEED_VALUES[7];        /* a track's speed: 1/8, 1/4, 1/2, 3/4, 1, 3/2, 2 */
+extern const uint8_t RTR_RATES[17];        /* retrig rates, in hits per whole note: 1, 2, 3, 4, 5, 6, 8 ... 80 */
+
+struct Lock {
+    uint8_t p = 255;     /* a TrackParam < NLOCKABLE, 255: free */
+    float v = 0.0f;      /* 0..1 */
+};
+enum TrigType : uint8_t { TRIG_NONE, TRIG_NOTE, TRIG_LOCK };   /* LOCK: a trigless lock (changes, plays nothing) */
+struct Step {
+    uint8_t type = TRIG_NONE;
+    uint8_t accent = 0;
+    uint8_t vel = 255;          /* 0..127, 255: the track's default */
+    int8_t note = 127;          /* -24..24 semitones, 127: the track's default */
+    uint8_t len = 255;          /* the LEN index (0..127), 255: the track's default */
+    int8_t micro = 0;           /* -23..23: 1/24ths of a step */
+    uint8_t retrig = 0;         /* on/off */
+    uint8_t rtrRate = 3;        /* index into RTR_RATES (1/16 = 16 per whole note) */
+    uint8_t rtrLen = 4;         /* in 1/4 steps: 1..255 */
+    int8_t rtrVel = 0;          /* -127..127: the retrigs fade out (-) or in (+) */
+    uint8_t cond = C_NONE, condA = 0, condB = 0;
+    uint8_t synTrig = 1, smpTrig = 1, envTrig = 1, lfoTrig = 1;
+    Lock lock[NLOCK];
+    bool hasLock(int p) const;
+    float lockOr(int p, float def) const;
+    bool setLock(int p, float v);        /* false: no free slot */
+    void clearLock(int p);
+    void clear() { *this = Step(); }
+};
+struct TrackSeq {
+    Step s[NSTEP];
+    uint8_t length = 16;        /* 1..64 */
+    uint8_t speed = 4;          /* index into SPEED_VALUES (4: 1x) */
+};
+struct Pattern {
+    TrackSeq t[NTR];
+    void clear() { *this = Pattern(); }
+};
+struct Transport {
+    bool playing = false;
+    double ppq = 0.0;           /* in beats, at the block's first sample */
+    double bpm = 120.0;
+};
+/* a sample: mono, at its own rate */
+struct SampleData {
+    std::vector<float> d;
+    float rate = 48000.0f;
+    std::string name;
+};
+/* the built-in samples (made by the engine, none of anybody else's): their names */
+extern const char *const BUILTIN_NAME[NBUILTIN];
+void makeBuiltin(int i, SampleData &out);
+
+/* the machines' state, the voice that runs them */
+struct Svf {
+    float s1 = 0.0f, s2 = 0.0f;
+    void reset() { s1 = s2 = 0.0f; }
+    /* g = tan(pi f / sr), k = 1/Q; lp, bp, hp out */
+    inline void tick(float x, float g, float k, float &lp, float &bp, float &hp)
+    {
+        const float a1 = 1.0f / (1.0f + g * (g + k));
+        hp = (x - (g + k) * s1 - s2) * a1;
+        const float v1 = g * hp;
+        bp = v1 + s1;
+        s1 = bp + v1;
+        const float v2 = g * bp;
+        lp = v2 + s2;
+        s2 = lp + v2;
+    }
+};
+
+struct VoiceCoef {   /* a voice's coefficients for one chunk */
+    float k[8] = {};
+    int ftype = 0;
+    float cut = 20000.0f, res = 0, fenvAmt = 0, fAtk = 0, fDec = 0, fSus = 0, fRel = 0;
+    float aAtk = 0, aHld = 1e9f, aDec = 1;
+    float ovr = 0, vol = 1, panL = 1, panR = 1, sDel = 0, sRev = 0;
+    double sRate = 1, sA = 0, sB = 0;
+    float sLev = 0, sBits = 0;
+    bool sLoop = false, sRev2 = false;
+};
+struct Voice {
+    int track = -1;
+    int mach = M_DISABLE;
+    float sr = 48000.0f, dt = 1.0f / 48000.0f;
+    bool active = false;
+    float t = 0.0f;                 /* seconds since the hit */
+    float vel = 1.0f;
+    float pitch = 1.0f;             /* the trig's note */
+    bool gate = false;
+    bool synOn = true;              /* the machine plays (the trig's SYN) */
+    float gateLeft = 0.0f;          /* seconds of the note length left */
+    /* the machine */
+    double ph[8] = {};
+    float e[8] = {};                /* envelopes */
+    float c[24] = {};               /* coefficients (setup, once per block) */
+    float y[8] = {};                /* small filters' states */
+    Svf f1, f2, f3;
+    uint32_t rng = 0x2468ace1u;
+    int burst = 0;                  /* the clap's bursts so far */
+    float burstAt = 0.0f, hold = 0.0f, crush = 0.0f;
+    float chipT = 0.0f;
+    int chipI = 0;
+    /* the unit's own parts and the hit's spread */
+    float tolTune = 1.0f, tolDec = 1.0f, hitTune = 1.0f, hitDec = 1.0f;
+    /* the sample layer */
+    const SampleData *smp = nullptr;
+    double spos = 0.0;
+    bool sOn = false;
+    /* the voice's processing */
+    Svf filt;
+    float lp1 = 0.0f, hp1 = 0.0f;
+    float fenv = 0.0f, aenv = 0.0f;
+    int fstage = 0, astage = 0;     /* 0 attack, 1 hold/decay, 2 sustain, 3 release, 4 done */
+    float ahold = 0.0f;
+    float cutSm = -1.0f;
+    float tailOut = 0.0f, tailFade = 0.0f;   /* the hit before: faded out under this one */
+    float quiet = 0.0f;             /* seconds below the threshold */
+    float srcAbs = 0.0f;            /* the source's level (machine and sample) */
+    /* the trig's locks (NaN: the knob) and what the LFO adds */
+    float lock[NLOCKABLE];
+    float mod[NLOCKABLE] = {};
+    VoiceCoef vc;
+    float noise() { rng = rng * 1664525u + 1013904223u; return (float)(int32_t)rng * (1.0f / 2147483648.0f); }
+    float uni() { return noise() * 0.5f + 0.5f; }
+};
+
+class Engine
+{
+public:
+    Engine();
+    void prepare(float sampleRate);
+    void setParam(int p, float v) { param[(size_t)p] = v; }
+    float getParam(int p) const { return param[(size_t)p]; }
+    /* set a track's machine (by its number in MACH_NAME) and its SRC knobs to the machine's defaults */
+    void setMachine(int track, int machine);
+    int machineOf(int track) const;
+    /* L, R: the main out. vout (optional): per voice its own stereo pair (vout[2v], vout[2v+1]), dry */
+    void process(float *L, float *R, int n, const Transport &t, float *const *vout = nullptr);
+    /* a hit from a pad or MIDI, now: vel 0..1, note in semitones */
+    void hit(int track, float vel, int note = 0, float lenSec = 0.2f);
+    Pattern pat;
+    std::atomic<bool> fill{false};          /* FILL mode */
+    std::atomic<uint32_t> muteMask{0};      /* a bit per track */
+    bool outsAlsoMix = true;                /* a voice with its own output stays in the mix */
+    uint32_t unitSeed = 0x51f3a9c7u;        /* this unit's parts (set before prepare) */
+    /* the samples: slot 0 none, 1..16 the built-in ones, the rest the user's (set from the message thread; the old
+     * one is kept alive by its owner) */
+    std::atomic<const SampleData *> slot[NSLOT];
+    /* what the panel shows */
+    std::atomic<int> stepNow[NTR];
+    std::atomic<uint32_t> flash{0};          /* a bit per track: a hit since the panel last looked */
+    std::atomic<float> level[NVOICE];
+    std::atomic<float> mainLevel{0.0f};
+    float ccFilter = 0.0f;                   /* MIDI CC 74: pushes every filter around its knob (-1..1) */
+    /* the playing state, for the tests */
+    const Voice &voiceAt(int v) const { return voice[v]; }
+    int loopsPlayed(int track) const { return (int)(lastK[track] < 0 ? 0 : lastK[track] / pat.t[track].length); }
+
+private:
+    float sr = 48000.0f;
+    std::vector<float> param;
+    std::vector<std::unique_ptr<SampleData>> builtin;
+    Voice voice[NVOICE];
+    float lfoPh[NTR] = {}, lfoFade[NTR] = {}, lfoVal[NTR] = {}, lfoHeld[NTR] = {};
+    bool lfoRun[NTR] = {};
+    float fxLfoPh = 0.0f, fxLfoVal = 0.0f;
+    uint32_t lfoSeed[NTR + 1] = {};
+    float lfoRnd[NTR + 1] = {};
+    float lockNow[NTR][NLOCKABLE];          /* the last trig's locks per track (trigless locks change them) */
+    /* the sequencer */
+    uint32_t rnd = 0x9e3779b9u;
+    float rand01() { rnd = rnd * 1664525u + 1013904223u; return (float)(rnd >> 8) * (1.0f / 16777216.0f); }
+    long lastK[NTR];
+    bool rtOk[NTR] = {};            /* the retrigs' main hit passed its condition */
+    long rtK[NTR];
+    long startK[NTR];
+    bool wasPlaying = false;
+    bool lastCond[NTR] = {};
+    struct Ev { int pos; int track; int step; long k; float curve; bool retrig; };
+    std::vector<Ev> evs;
+    void schedule(int n, const Transport &tr);
+    bool condTrue(int track, const Step &s, long k);
+    void fire(int track, int step, long k, float curve, bool retrig);
+    /* the voices */
+    void trigger(int track, float vel, int note, float lenSec, const Step *s);
+    float tp(int track, int p) const { return param[(size_t)pidx(track, p)]; }
+    float gp(int g) const { return param[(size_t)gidx(g)]; }
+    float eff(const Voice &v, int p) const;  /* lock or knob, plus the LFO */
+    void runLfos(int n, const Transport &tr);
+    void voiceBlock(Voice &v);
+    float voiceTick(Voice &v, const float *k);
+    void machineSetup(Voice &v, const float *k);
+    float machineTick(Voice &v, const float *k);
+    /* the FX */
+    std::vector<float> dlyL, dlyR;
+    int dlyW = 0;
+    float dlyHL = 0, dlyHR = 0, dlyLL = 0, dlyLR = 0, dlyTime = -1.0f;
+    struct Rev {
+        std::vector<float> line[8];
+        int len[8] = {}, pos[8] = {};
+        float lp[8] = {}, hs[8] = {};
+        std::vector<float> pre;
+        int preW = 0;
+        float hpL = 0, hpR = 0, lpL = 0, lpR = 0;
+    } rev;
+    float cmpEnv = 0.0f, cmpGain = 1.0f, scState = 0.0f, scState2 = 0.0f;
+    float dcL = 0, dcR = 0, dcXL = 0, dcXR = 0, limGain = 1.0f;
+    std::vector<float> bufDL, bufDR, bufRL, bufRR, bufML, bufMR;   /* the sends and the dry mix, per block */
+    void fxBlock(float *L, float *R, int n, double bpm);
+    float fxEff(int g) const;
+    float fxMod[NGLOBAL] = {};
+    double lastBpm = 120.0;
+};
+} // namespace hz

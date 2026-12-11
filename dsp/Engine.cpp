@@ -1,0 +1,689 @@
+/* SPDX-License-Identifier: MPL-2.0
+ * Copyright (C) 2026 swtdr34mz (HERZRASEN) */
+#include "Engine.h"
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <limits>
+
+namespace hz
+{
+const uint8_t PCT_VALUES[21] = {1, 2, 4, 6, 9, 13, 19, 25, 33, 41, 50, 59, 67, 75, 81, 87, 91, 94, 96, 98, 99};
+const float SPEED_VALUES[7] = {0.125f, 0.25f, 0.5f, 0.75f, 1.0f, 1.5f, 2.0f};
+const uint8_t RTR_RATES[17] = {1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24, 32, 40, 48, 64, 80};
+
+namespace
+{
+constexpr float TWO_PI = 6.28318530718f;
+constexpr int CHUNK = 32, MAXBLOCK = 512;
+const float NaN = std::numeric_limits<float>::quiet_NaN();
+inline float clamp01(float x) { return x < 0.0f ? 0.0f : (x > 1.0f ? 1.0f : x); }
+inline float co(float tau, float sr) { return std::exp(-1.0f / (std::max(tau, 1.0e-5f) * sr)); }
+inline float envT(float x) { return x < 0.003f ? 0.0f : 0.001f * std::pow(4000.0f, x); }   /* 0 .. 4 s */
+inline float decT(float x) { return x >= 0.995f ? 1.0e5f : 0.004f * std::pow(600.0f, x); }
+inline float lpA(float hz, float sr) { return 1.0f - std::exp(-TWO_PI * std::min(hz, sr * 0.45f) / sr); }
+inline float freqKnob(float x) { return 20.0f * std::pow(1000.0f, x); }
+/* the LFO's multipliers (the first twelve: times the tempo; the dotted twelve: at 120 BPM) */
+const float LMUL_V[12] = {1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048};
+float lfoWave(int w, float ph, float &rnd, uint32_t &seed, bool wrapped)
+{
+    switch (w) {
+    case W_TRI: return 1.0f - 4.0f * std::fabs(ph - 0.5f);
+    case W_SIN: return std::sin(TWO_PI * ph);
+    case W_SQR: return ph < 0.5f ? 1.0f : -1.0f;
+    case W_SAW: return 1.0f - 2.0f * ph;
+    case W_EXP: return 2.0f * (std::exp(-4.0f * ph) - 0.0183f) / 0.9817f - 1.0f;
+    case W_RMP: return ph;
+    default:
+        if (wrapped) { seed = seed * 1664525u + 1013904223u; rnd = (float)(int32_t)seed * (1.0f / 2147483648.0f); }
+        return rnd;
+    }
+}
+} // namespace
+
+bool Step::hasLock(int p) const
+{
+    for (const auto &l : lock) if (l.p == p) return true;
+    return false;
+}
+float Step::lockOr(int p, float def) const
+{
+    for (const auto &l : lock) if (l.p == p) return l.v;
+    return def;
+}
+bool Step::setLock(int p, float v)
+{
+    for (auto &l : lock) if (l.p == p) { l.v = v; return true; }
+    for (auto &l : lock) if (l.p == 255) { l.p = (uint8_t)p; l.v = v; return true; }
+    return false;
+}
+void Step::clearLock(int p)
+{
+    for (auto &l : lock) if (l.p == p) l.p = 255;
+}
+
+Engine::Engine()
+{
+    const auto &ps = params();
+    param.resize(ps.size());
+    for (size_t i = 0; i < ps.size(); ++i) param[i] = ps[i].def;
+    builtin.resize(NBUILTIN);
+    slot[0].store(nullptr);
+    for (int i = 0; i < NBUILTIN; ++i) {
+        builtin[(size_t)i] = std::make_unique<SampleData>();
+        makeBuiltin(i, *builtin[(size_t)i]);
+        slot[1 + i].store(builtin[(size_t)i].get());
+    }
+    for (int i = 1 + NBUILTIN; i < NSLOT; ++i) slot[i].store(nullptr);
+    for (int t = 0; t < NTR; ++t) {
+        stepNow[t].store(-1);
+        lastK[t] = -1; startK[t] = 0; rtK[t] = -1;
+        for (float &l : lockNow[t]) l = NaN;
+    }
+    for (auto &l : level) l.store(0.0f);
+    evs.reserve(512);
+}
+
+void Engine::prepare(float sampleRate)
+{
+    sr = sampleRate;
+    uint32_t s = unitSeed;
+    auto r = [&]() { s = s * 1664525u + 1013904223u; return (float)(int32_t)s * (1.0f / 2147483648.0f); };
+    for (int i = 0; i < NVOICE; ++i) {
+        Voice &v = voice[i];
+        v = Voice();
+        v.sr = sr; v.dt = 1.0f / sr;
+        v.rng = 0x2468ace1u + (uint32_t)i * 0x9e3779b9u + unitSeed;
+        /* this unit's parts: a little off, each voice its own way */
+        v.tolTune = 1.0f + 0.006f * r();
+        v.tolDec = 1.0f + 0.05f * r();
+        for (float &l : v.lock) l = NaN;
+    }
+    dlyL.assign((size_t)(sr * 8.5f), 0.0f);
+    dlyR.assign(dlyL.size(), 0.0f);
+    dlyW = 0; dlyTime = -1.0f;
+    static const float LEN_MS[8] = {29.7f, 37.1f, 41.1f, 43.7f, 53.0f, 59.9f, 67.7f, 73.1f};
+    for (int i = 0; i < 8; ++i) {
+        rev.len[i] = (int)(LEN_MS[i] * 0.001f * sr * 1.6f) + 8;
+        rev.line[i].assign((size_t)rev.len[i], 0.0f);
+        rev.pos[i] = 0; rev.lp[i] = 0.0f; rev.hs[i] = 0.0f;
+    }
+    rev.pre.assign((size_t)(sr * 0.55f), 0.0f);
+    rev.preW = 0;
+    for (auto *b : {&bufDL, &bufDR, &bufRL, &bufRR, &bufML, &bufMR}) b->assign(MAXBLOCK, 0.0f);
+    cmpEnv = 0.0f; cmpGain = 1.0f; limGain = 1.0f;
+    wasPlaying = false;
+}
+
+int Engine::machineOf(int track) const
+{
+    const auto &ml = machinesFor(track);
+    return ml[(size_t)choiceIndex(tp(track, TP_MACH), (int)ml.size())];
+}
+
+void Engine::setMachine(int track, int machine)
+{
+    const auto &ml = machinesFor(track);
+    for (size_t i = 0; i < ml.size(); ++i)
+        if (ml[i] == machine) {
+            param[(size_t)pidx(track, TP_MACH)] = choiceValue((int)i, (int)ml.size());
+            for (int k = 0; k < 8; ++k) param[(size_t)pidx(track, TP_SRC0 + k)] = MACH_DEF[machine][k];
+            return;
+        }
+}
+
+/* ---------- the sequencer ---------- */
+
+bool Engine::condTrue(int track, const Step &s, long k)
+{
+    const int len = std::max<int>(1, pat.t[track].length);
+    const long loop = (long)std::floor((double)k / len) - (long)std::floor((double)startK[track] / len);
+    bool r = true, self = true;
+    switch (s.cond) {
+    case C_PCT: r = rand01() * 100.0f < (float)PCT_VALUES[std::min<int>(s.condA, 20)]; break;
+    case C_FILL: r = fill.load(); break;
+    case C_NFILL: r = !fill.load(); break;
+    case C_PRE: r = lastCond[track]; self = false; break;
+    case C_NPRE: r = !lastCond[track]; self = false; break;
+    case C_NEI: r = track > 0 && lastCond[track - 1]; self = false; break;
+    case C_NNEI: r = !(track > 0 && lastCond[track - 1]); self = false; break;
+    case C_1ST: r = loop == 0; break;
+    case C_N1ST: r = loop != 0; break;
+    case C_AB: {
+        const int b = std::max(2, (int)s.condB), a = std::max(1, std::min((int)s.condA, b));
+        r = (int)(loop % b) == a - 1;
+        break;
+    }
+    default: self = s.cond != C_NONE; break;
+    }
+    if (self && s.cond != C_NONE) lastCond[track] = r;
+    return r;
+}
+
+void Engine::schedule(int n, const Transport &tr)
+{
+    evs.clear();
+    if (!tr.playing) {
+        wasPlaying = false;
+        for (auto &s : stepNow) s.store(-1);
+        return;
+    }
+    const double bps = tr.bpm / 60.0 / sr;   /* beats per sample */
+    const double p0 = tr.ppq, p1 = tr.ppq + bps * n;
+    const float swing = 0.5f + gp(G_SWING) * 0.3f;
+    for (int t = 0; t < NTR; ++t) {
+        const TrackSeq &ts = pat.t[t];
+        const int len = std::max<int>(1, ts.length);
+        const double stepLen = 0.25 / SPEED_VALUES[std::min<int>(ts.speed, 6)];
+        if (!wasPlaying) {
+            startK[t] = (long)std::floor(p0 / stepLen + 1.0e-9);
+            lastCond[t] = false;
+            rtOk[t] = false;
+        }
+        const long kNow = (long)std::floor(p0 / stepLen + 1.0e-9);
+        stepNow[t].store((int)(((kNow % len) + len) % len));
+        const long ka = (long)std::floor(p0 / stepLen) - 2, kb = (long)std::floor(p1 / stepLen) + 1;
+        for (long k = ka; k <= kb; ++k) {
+            const int i = (int)(((k % len) + len) % len);
+            const Step &s = ts.s[i];
+            if (s.type == TRIG_NONE) continue;
+            double tm = (double)k * stepLen + (double)s.micro / 24.0 * stepLen;
+            if (k & 1) tm += (swing - 0.5) * 2.0 * stepLen;
+            if (tm >= p0 && tm < p1) {
+                evs.push_back({(int)((tm - p0) / bps), t, i, k, 1.0f, false});
+            }
+            if (s.type == TRIG_NOTE && s.retrig) {
+                const double every = 4.0 / RTR_RATES[std::min<int>(s.rtrRate, 16)];
+                const double span = std::max(1, (int)s.rtrLen) * 0.25 * stepLen;
+                for (int j = 1; j < 512 && j * every < span; ++j) {
+                    const double tj = tm + j * every;
+                    if (tj >= p1) break;
+                    if (tj < p0) continue;
+                    const float curve = 1.0f + (float)s.rtrVel / 127.0f * (float)(j * every / span);
+                    evs.push_back({(int)((tj - p0) / bps), t, i, k, std::max(0.05f, std::min(2.0f, curve)), true});
+                }
+            }
+        }
+    }
+    wasPlaying = true;
+    std::stable_sort(evs.begin(), evs.end(), [](const Ev &a, const Ev &b) { return a.pos < b.pos; });
+}
+
+void Engine::fire(int track, int stepI, long k, float curve, bool retrig)
+{
+    const Step &s = pat.t[track].s[stepI];
+    if (muteMask.load() & (1u << track)) return;
+    if (retrig) {
+        if (!(rtOk[track] && rtK[track] == k)) return;
+    } else {
+        lastK[track] = k;
+        const bool ok = condTrue(track, s, k);
+        rtOk[track] = ok; rtK[track] = k;
+        if (!ok) return;
+    }
+    if (s.type == TRIG_LOCK) {
+        /* a trigless lock: the sound that plays changes, nothing new starts */
+        for (float &l : lockNow[track]) l = NaN;
+        for (const auto &l : s.lock) if (l.p < NLOCKABLE) lockNow[track][l.p] = l.v;
+        Voice &v = voice[TR_VOICE[track]];
+        if (v.active && v.track == track) std::memcpy(v.lock, lockNow[track], sizeof v.lock);
+        return;
+    }
+    float vel = s.vel == 255 ? tp(track, TP_T_VEL) : (float)s.vel / 127.0f;
+    if (retrig) vel *= curve;   /* the retrig run's velocity curve */
+    if (s.accent) vel *= 1.0f + gp(G_ACCENT) * 0.6f;
+    const int note = s.note == 127 ? (int)std::lround((tp(track, TP_T_NOTE) - 0.5f) * 48.0f) : (int)s.note;
+    const float lenIdx = s.len == 255 ? tp(track, TP_T_LEN) : (float)s.len / 127.0f;
+    const double stepLen = 0.25 / SPEED_VALUES[std::min<int>(pat.t[track].speed, 6)];
+    const float lenSec = (float)(0.125 * std::pow(2.0, lenIdx * 10.0) * stepLen * 60.0 / lastBpm);
+    trigger(track, vel, note, lenSec, &s);
+}
+
+void Engine::hit(int track, float vel, int note, float lenSec)
+{
+    if (track < 0 || track >= NTR) return;
+    trigger(track, vel, note, lenSec, nullptr);
+}
+
+void Engine::trigger(int track, float vel, int note, float lenSec, const Step *s)
+{
+    Voice &v = voice[TR_VOICE[track]];
+    const bool syn = !s || s->synTrig, smpT = !s || s->smpTrig, envT_ = !s || s->envTrig, lfoT = !s || s->lfoTrig;
+    /* the hit before fades out under the new one (a shared voice: the partner is cut off) */
+    if (v.active) { v.tailFade = 1.0f; }
+    const int mach = machineOf(track);
+    const bool newTrack = v.track != track;
+    v.track = track;
+    v.mach = mach;
+    for (float &l : v.lock) l = NaN;
+    if (s)
+        for (const auto &l : s->lock) if (l.p < NLOCKABLE) v.lock[l.p] = l.v;
+    std::memcpy(lockNow[track], v.lock, sizeof v.lock);
+    v.vel = clamp01(vel) * (vel > 1.0f ? vel : 1.0f);
+    v.pitch = std::exp2((float)note / 12.0f);
+    v.gate = true;
+    v.gateLeft = std::max(0.001f, lenSec);
+    v.synOn = syn;
+    if (syn || newTrack) {
+        v.t = 0.0f;
+        const bool metal = (mach >= M_CH_CLASSIC && mach <= M_CB_METALLIC);
+        const bool reset = !metal || (mach == M_HH_BASIC && eff(v, TP_SRC4) > 0.5f);
+        if (reset) for (double &p : v.ph) p = 0.0;
+        for (float &e : v.e) e = 1.0f;
+        if (mach == M_CP_CLASSIC) { v.e[0] = 0.0f; v.e[1] = 0.0f; }
+        for (float &y : v.y) y = 0.0f;
+        v.f1.reset(); v.f2.reset(); v.f3.reset();
+        v.burst = 0; v.burstAt = 0.0f; v.hold = 0.0f; v.crush = 0.0f; v.chipT = 0.0f; v.chipI = 0;
+        v.hitTune = 1.0f + 0.0025f * v.noise();
+        v.hitDec = 1.0f + 0.03f * v.noise();
+    }
+    /* the sample */
+    if (smpT) {
+        const int si = choiceIndex(eff(v, TP_S_SMP), NSLOT);
+        v.smp = si > 0 ? slot[si].load() : nullptr;
+        v.sOn = v.smp && !v.smp->d.empty();
+        if (v.sOn) {
+            const float a = eff(v, TP_S_STA), b = eff(v, TP_S_END);
+            v.spos = (double)(b >= a ? a : b) * (double)(v.smp->d.size() - 1);
+            if (b < a) v.spos = (double)a * (double)(v.smp->d.size() - 1);
+        }
+    }
+    if (envT_ || newTrack) { v.fstage = 0; v.fenv = 0.0f; }
+    v.astage = 0; v.aenv = 0.0f; v.ahold = 0.0f;
+    v.quiet = 0.0f;
+    v.active = true;
+    if (lfoT) {
+        const int mode = choiceIndex(tp(track, TP_L_MOD), NLMODE);
+        if (mode == L_TRG || mode == L_ONE || mode == L_HLF) { lfoPh[track] = tp(track, TP_L_SPH); lfoRun[track] = true; }
+        if (mode == L_HLD) lfoHeld[track] = lfoVal[track];
+        lfoFade[track] = 0.0f;
+    }
+    float k[8];
+    for (int i = 0; i < 8; ++i) k[i] = eff(v, TP_SRC0 + i);
+    machineSetup(v, k);
+    flash.fetch_or(1u << track);
+}
+
+float Engine::eff(const Voice &v, int p) const
+{
+    if (v.track < 0) return 0.0f;
+    const float base = std::isnan(v.lock[p]) ? tp(v.track, p) : v.lock[p];
+    return clamp01(base + v.mod[p]);
+}
+
+/* ---------- the LFOs ---------- */
+
+void Engine::runLfos(int n, const Transport &tr)
+{
+    const double bpm = tr.bpm > 0 ? tr.bpm : 120.0;
+    auto rate = [&](float spd, float mul) {   /* cycles per second */
+        const int mi = choiceIndex(mul, 24);
+        const double tempo = mi < 12 ? bpm : 120.0;
+        return (double)(std::lround(spd * 127.0f) - 64) * LMUL_V[mi % 12] / 256.0 * tempo / 60.0;
+    };
+    for (int t = 0; t < NTR; ++t) {
+        Voice &v = voice[TR_VOICE[t]];
+        const int dst = choiceIndex(tp(t, TP_L_DST), NLFODST + 1);
+        if (dst == 0) { if (v.track == t) for (float &m : v.mod) m = 0.0f; continue; }
+        const int mode = choiceIndex(tp(t, TP_L_MOD), NLMODE);
+        const double r = rate(tp(t, TP_L_SPD), tp(t, TP_L_MUL));
+        float ph = lfoPh[t];
+        bool wrapped = false;
+        if (mode == L_FRE || mode == L_TRG || mode == L_HLD || lfoRun[t]) {
+            ph += (float)(r * n / sr);
+            if (ph >= 1.0f || ph < 0.0f) {
+                wrapped = true;
+                if ((mode == L_ONE) && lfoRun[t]) { lfoRun[t] = false; ph = 0.9999f; }
+                else ph -= std::floor(ph);
+            }
+            if (mode == L_HLF && lfoRun[t] && std::fabs(ph - tp(t, TP_L_SPH)) >= 0.5f) { lfoRun[t] = false; }
+        }
+        lfoPh[t] = ph;
+        float w = lfoWave(choiceIndex(tp(t, TP_L_WAV), NWAV), ph, lfoRnd[t], lfoSeed[t], wrapped);
+        lfoVal[t] = w;
+        if (mode == L_HLD) w = lfoHeld[t];
+        /* FAD: + fades out, - fades in, over up to two bars after the trig */
+        const float fad = bip(tp(t, TP_L_FAD));
+        float g = 1.0f;
+        if (std::fabs(fad) > 0.01f) {
+            lfoFade[t] = std::min(1.0f, lfoFade[t] + (float)(n / sr / (std::fabs(fad) * 8.0 * 60.0 / bpm)));
+            g = fad > 0 ? 1.0f - lfoFade[t] : lfoFade[t];
+        }
+        if (v.track == t) {
+            for (float &m : v.mod) m = 0.0f;
+            v.mod[dst - 1] = w * g * bip(tp(t, TP_L_DEP));
+        }
+    }
+    /* the FX LFO */
+    for (float &m : fxMod) m = 0.0f;
+    const int fdst = choiceIndex(gp(G_FL_DST), NFXLFODST + 1);
+    if (fdst > 0) {
+        fxLfoPh += (float)(rate(gp(G_FL_SPD), gp(G_FL_MUL)) * n / sr);
+        const bool wr = fxLfoPh >= 1.0f || fxLfoPh < 0.0f;
+        fxLfoPh -= std::floor(fxLfoPh);
+        fxLfoVal = lfoWave(choiceIndex(gp(G_FL_WAV), NWAV), fxLfoPh, lfoRnd[NTR], lfoSeed[NTR], wr);
+        fxMod[fdst - 1] = fxLfoVal * bip(gp(G_FL_DEP));
+    }
+}
+
+float Engine::fxEff(int g) const { return clamp01(gp(g) + fxMod[g]); }
+
+/* ---------- the voices ---------- */
+
+
+void Engine::voiceBlock(Voice &v)
+{
+    VoiceCoef &b = v.vc;
+    for (int i = 0; i < 8; ++i) b.k[i] = eff(v, TP_SRC0 + i);
+    machineSetup(v, b.k);
+    b.ftype = choiceIndex(eff(v, TP_F_TYP), NFILT);
+    b.cut = freqKnob(clamp01(eff(v, TP_F_FRQ) + ccFilter * 0.5f));
+    b.res = eff(v, TP_F_RES);
+    b.fenvAmt = bip(eff(v, TP_F_ENV)) * 6.0f;
+    b.fAtk = envT(eff(v, TP_F_ATK));
+    b.fDec = co(decT(eff(v, TP_F_DEC)) * 0.5f, sr);
+    b.fSus = eff(v, TP_F_SUS);
+    b.fRel = co(decT(eff(v, TP_F_REL)) * 0.5f, sr);
+    b.aAtk = envT(eff(v, TP_A_ATK));
+    const float h = eff(v, TP_A_HLD);
+    b.aHld = h >= 0.995f ? 1.0e9f : envT(h);
+    b.aDec = co(decT(eff(v, TP_A_DEC)) * 0.6f, sr);
+    b.ovr = eff(v, TP_A_OVR);
+    b.vol = eff(v, TP_A_VOL) * 1.25f;
+    const float pan = eff(v, TP_A_PAN);
+    b.panL = std::cos(pan * 1.5707963f) * 1.41421356f;
+    b.panR = std::sin(pan * 1.5707963f) * 1.41421356f;
+    b.sDel = eff(v, TP_A_DEL);
+    b.sRev = eff(v, TP_A_REV);
+    if (v.sOn && v.smp) {
+        const double n = (double)v.smp->d.size() - 1;
+        const float a = eff(v, TP_S_STA), e = eff(v, TP_S_END);
+        b.sRev2 = e < a;
+        b.sA = (double)std::min(a, e) * n;
+        b.sB = (double)std::max(a, e) * n;
+        b.sRate = v.smp->rate / sr * std::exp2((eff(v, TP_S_TUN) - 0.5f) * 4.0f + bip(eff(v, TP_S_FIN)) * 0.5333f / 12.0f) * v.pitch;
+        b.sLev = eff(v, TP_S_LEV);
+        b.sLoop = eff(v, TP_S_LOP) > 0.5f;
+        const float br = eff(v, TP_S_BR);
+        b.sBits = br < 0.01f ? 0.0f : std::exp2(15.0f - br * 14.0f);
+    }
+}
+
+float Engine::voiceTick(Voice &v, const float *)
+{
+    VoiceCoef &b = v.vc;
+    float x = v.synOn ? machineTick(v, b.k) : 0.0f;
+    /* the sample layer */
+    if (v.sOn && v.smp) {
+        const auto &d = v.smp->d;
+        const size_t n = d.size();
+        const size_t i0 = (size_t)v.spos;
+        const float fr = (float)(v.spos - (double)i0);
+        float s = d[std::min(i0, n - 1)] * (1.0f - fr) + d[std::min(i0 + 1, n - 1)] * fr;
+        if (b.sBits > 0.0f) s = std::round(s * b.sBits) / b.sBits;
+        x += s * b.sLev;
+        v.spos += b.sRev2 ? -b.sRate : b.sRate;
+        if (!b.sRev2 && v.spos >= b.sB) { if (b.sLoop) v.spos = b.sA; else v.sOn = false; }
+        if (b.sRev2 && v.spos <= b.sA) { if (b.sLoop) v.spos = b.sB; else v.sOn = false; }
+    }
+    v.srcAbs = std::fabs(x);
+    x *= 0.35f + 0.65f * v.vel;
+    /* the overdrive */
+    if (b.ovr > 0.003f) {
+        const float g = 1.0f + b.ovr * 14.0f;
+        x = std::tanh(g * x + 0.08f * b.ovr) - std::tanh(0.08f * b.ovr);
+        x *= 1.0f / (0.75f + 0.25f * std::sqrt(g));
+    }
+    /* the filter envelope: attack, decay to sustain while the note lasts, then release */
+    if (v.gate) {
+        v.gateLeft -= v.dt;
+        if (v.gateLeft <= 0.0f) { v.gate = false; if (v.fstage < 3) v.fstage = 3; }
+    }
+    switch (v.fstage) {
+    case 0: v.fenv += b.fAtk > 0.0f ? v.dt / b.fAtk : 1.0f; if (v.fenv >= 1.0f) { v.fenv = 1.0f; v.fstage = 1; } break;
+    case 1: v.fenv = b.fSus + (v.fenv - b.fSus) * b.fDec; break;
+    case 3: v.fenv *= b.fRel; break;
+    default: break;
+    }
+    /* the multimode filter (a hair of drive in front, like the analog part) */
+    float y = x;
+    if (!(b.ftype == F_LP2 && b.cut >= 19000.0f && std::fabs(b.fenvAmt) < 0.01f)) {
+        const float target = std::min(b.cut * std::exp2(b.fenvAmt * v.fenv), sr * 0.45f);
+        v.cutSm = v.cutSm < 0.0f ? target : v.cutSm + 0.12f * (target - v.cutSm);
+        const float g = std::tan(3.14159265f * std::max(v.cutSm, 16.0f) / sr);
+        const float kq = 2.0f - 1.96f * b.res;
+        float lp, bp, hp;
+        const float xi = std::tanh(x * 0.7f) * 1.4286f;
+        v.filt.tick(xi, g, kq, lp, bp, hp);
+        const float a1 = g / (1.0f + g);
+        switch (b.ftype) {
+        case F_LP2: y = lp; break;
+        case F_LP1: v.lp1 += 2.0f * a1 * (xi - v.lp1); y = v.lp1; break;
+        case F_BP: y = bp * kq; break;
+        case F_HP1: v.hp1 += 2.0f * a1 * (xi - v.hp1); y = xi - v.hp1; break;
+        case F_HP2: y = hp; break;
+        case F_BS: y = lp + hp; break;
+        default: y = xi + bp * kq * 2.0f; break;
+        }
+    } else v.cutSm = -1.0f;
+    /* the amp envelope: attack, hold, decay */
+    switch (v.astage) {
+    case 0:
+        v.aenv += b.aAtk > 0.0f ? v.dt / b.aAtk : 1.0f;
+        if (v.aenv >= 1.0f) { v.aenv = 1.0f; v.astage = 1; v.ahold = 0.0f; }
+        break;
+    case 1:
+        v.ahold += v.dt;
+        if (v.ahold >= b.aHld) v.astage = 2;
+        break;
+    case 2: v.aenv *= b.aDec; break;
+    default: break;
+    }
+    y *= v.aenv * b.vol;
+    v.t += v.dt;
+    return y;
+}
+
+/* ---------- the block ---------- */
+
+void Engine::process(float *L, float *R, int n, const Transport &tr, float *const *vout)
+{
+    for (int off = 0; off < n;) {
+        const int m = std::min(MAXBLOCK, n - off);
+        Transport t2 = tr;
+        t2.ppq = tr.ppq + (double)off * tr.bpm / 60.0 / sr;
+        lastBpm = tr.bpm > 0 ? tr.bpm : 120.0;
+        schedule(m, t2);
+        size_t ei = 0;
+        std::fill(bufML.begin(), bufML.begin() + m, 0.0f);
+        std::fill(bufMR.begin(), bufMR.begin() + m, 0.0f);
+        std::fill(bufDL.begin(), bufDL.begin() + m, 0.0f);
+        std::fill(bufRL.begin(), bufRL.begin() + m, 0.0f);
+        float *vo[NVOICE * 2] = {};
+        if (vout)
+            for (int i = 0; i < NVOICE * 2; ++i) vo[i] = vout[i] ? vout[i] + off : nullptr;
+        float peak[NVOICE] = {};
+        for (int c0 = 0; c0 < m; c0 += CHUNK) {
+            const int c1 = std::min(m, c0 + CHUNK);
+            runLfos(c1 - c0, t2);
+            for (auto &v : voice) if (v.active) voiceBlock(v);
+            for (int i = c0; i < c1; ++i) {
+                while (ei < evs.size() && evs[ei].pos <= i) {
+                    const Ev &e = evs[ei++];
+                    fire(e.track, e.step, e.k, e.curve, e.retrig);
+                    Voice &v = voice[TR_VOICE[e.track]];
+                    if (v.active) voiceBlock(v);
+                }
+                for (int vi = 0; vi < NVOICE; ++vi) {
+                    Voice &v = voice[vi];
+                    if (!v.active && v.tailFade <= 0.0f) continue;
+                    float y = v.active ? voiceTick(v, nullptr) : 0.0f;
+                    if (v.tailFade > 0.0f) {
+                        y += v.tailOut * v.tailFade;
+                        v.tailFade -= 1.0f / (0.003f * sr);
+                    } else v.tailOut = y;
+                    if (v.tailFade <= 0.0f) v.tailOut = y;
+                    const VoiceCoef &b = v.vc;
+                    const float l = y * b.panL, r = y * b.panR;
+                    if (vo[2 * vi]) { vo[2 * vi][i] = l; if (vo[2 * vi + 1]) vo[2 * vi + 1][i] = r; }
+                    if (!vo[2 * vi] || outsAlsoMix) { bufML[(size_t)i] += l; bufMR[(size_t)i] += r; }
+                    bufDL[(size_t)i] += y * b.sDel;
+                    bufRL[(size_t)i] += y * b.sRev;
+                    peak[vi] = std::max(peak[vi], std::fabs(y));
+                    /* a voice that has gone quiet stops (no work when nothing plays) */
+                    if (v.active) {
+                        if (v.srcAbs < 5.0e-5f && std::fabs(y) < 5.0e-5f && v.t > 0.05f + b.aAtk && !(v.sOn && b.sLoop)) v.quiet += v.dt;
+                        else v.quiet = 0.0f;
+                        if (v.quiet > 0.08f || (v.astage == 2 && v.aenv < 1.0e-5f)) v.active = false;
+                    }
+                }
+            }
+        }
+        for (int vi = 0; vi < NVOICE; ++vi) level[vi].store(std::max(peak[vi], level[vi].load() * 0.85f));
+        fxBlock(L + off, R + off, m, lastBpm);
+        off += m;
+    }
+}
+
+/* ---------- the FX track ---------- */
+
+void Engine::fxBlock(float *L, float *R, int n, double bpm)
+{
+    /* the delay: TIM in 128ths (32 = a beat), ping-pong or panned by WID, filters and overdrive in the loop */
+    const float tim = std::max(1.0f, fxEff(G_DLY_TIM) * 127.0f);
+    const float target = std::min((float)(tim / 32.0 * 60.0 / bpm * sr), (float)dlyL.size() - 4.0f);
+    if (dlyTime < 0.0f) dlyTime = target;
+    const bool pp = gp(G_DLY_X) > 0.5f;
+    const float wid = bip(fxEff(G_DLY_WID));
+    const float fdb = fxEff(G_DLY_FDB) * 1.05f;
+    const float hpA = lpA(freqKnob(fxEff(G_DLY_HPF)), sr), lpAa = lpA(freqKnob(fxEff(G_DLY_LPF)), sr);
+    const float dRev = fxEff(G_DLY_REV), dVol = fxEff(G_DLY_VOL);
+    const float dov = gp(G_DIS_DOV);
+    const int N = (int)dlyL.size();
+    /* the reverb */
+    const float decv = fxEff(G_REV_DEC);
+    const float rt60 = decv >= 0.995f ? 1.0e4f : 0.25f * std::pow(80.0f, decv);
+    float rg[8];
+    for (int i = 0; i < 8; ++i) rg[i] = std::pow(10.0f, -3.0f * (float)rev.len[i] / (rt60 * sr));
+    const float shA = lpA(freqKnob(fxEff(G_REV_FRQ)), sr), shG = fxEff(G_REV_GAI);
+    const float rhA = lpA(freqKnob(fxEff(G_REV_HPF)), sr), rlA = lpA(freqKnob(fxEff(G_REV_LPF)), sr);
+    const int pre = std::max(1, (int)(fxEff(G_REV_PRE) * 0.5f * sr));
+    const float rVol = fxEff(G_REV_VOL);
+    const int PN = (int)rev.pre.size();
+    /* the distortion and the compressor */
+    const float amt = fxEff(G_DIS_AMT), sym = bip(fxEff(G_DIS_SYM)) * 0.5f;
+    const float dg = 1.0f + amt * 20.0f;
+    const bool delPost = gp(G_DIS_DEL) > 0.5f, revPost = gp(G_DIS_REV) > 0.5f;
+    const float thr = -48.0f * (1.0f - fxEff(G_CMP_THR));
+    static const float RAT[4] = {2.0f, 4.0f, 8.0f, 1000.0f};
+    const float ratio = RAT[choiceIndex(gp(G_CMP_RAT), 4)];
+    const float cAtk = co(0.00003f * std::pow(1000.0f, fxEff(G_CMP_ATK)), sr);
+    const float relv = fxEff(G_CMP_REL);
+    const float cRel = co(relv > 0.95f ? 0.25f : 0.1f + 1.9f * relv, sr);
+    const float mup = std::pow(10.0f, fxEff(G_CMP_MUP) * 24.0f / 20.0f);
+    const int seq = choiceIndex(gp(G_CMP_SEQ), 4);
+    const float cMix = fxEff(G_CMP_MIX), cVol = fxEff(G_CMP_VOL) * 1.25f;
+    const float vol = gp(G_VOLUME) * 1.25f;
+    const float scA = lpA(seq == 3 ? 1200.0f : 200.0f, sr);
+    const float relLim = co(0.08f, sr);
+    for (int i = 0; i < n; ++i) {
+        /* delay */
+        dlyTime += 0.0005f * (target - dlyTime);
+        float rp = (float)dlyW - dlyTime;
+        while (rp < 0.0f) rp += (float)N;
+        const int r0 = (int)rp;
+        const float fr = rp - (float)r0;
+        const int r1 = (r0 + 1) % N;
+        const float yl = dlyL[(size_t)r0] * (1.0f - fr) + dlyL[(size_t)r1] * fr;
+        const float yr = dlyR[(size_t)r0] * (1.0f - fr) + dlyR[(size_t)r1] * fr;
+        auto loopF = [&](float x, float &h, float &l) {
+            l += lpAa * (x - l);
+            h += hpA * (l - h);
+            float o = l - h;
+            if (dov > 0.003f) o = std::tanh(o * (1.0f + dov * 8.0f)) / (1.0f + dov * 2.0f);
+            else o = std::tanh(o);
+            return o;
+        };
+        const float fl = loopF(yl, dlyHL, dlyLL), frr = loopF(yr, dlyHR, dlyLR);
+        const float in = bufDL[(size_t)i];
+        if (pp) {
+            dlyL[(size_t)dlyW] = in + frr * fdb;
+            dlyR[(size_t)dlyW] = fl * fdb;
+        } else {
+            dlyL[(size_t)dlyW] = in + fl * fdb;
+            dlyR[(size_t)dlyW] = in + frr * fdb;
+        }
+        dlyW = (dlyW + 1) % N;
+        float dL, dR;
+        if (pp) { const float w = std::fabs(wid); dL = fl * (0.5f + 0.5f * w) + frr * (0.5f - 0.5f * w); dR = frr * (0.5f + 0.5f * w) + fl * (0.5f - 0.5f * w); }
+        else { const float pan = wid * 0.5f + 0.5f; dL = fl * std::cos(pan * 1.5707963f) * 1.4142f; dR = frr * std::sin(pan * 1.5707963f) * 1.4142f; }
+        dL *= dVol; dR *= dVol;
+        /* reverb: pre-delay, an eight-line feedback network, the shelf in the loop */
+        const float rin = bufRL[(size_t)i] + (dL + dR) * 0.5f * dRev;
+        rev.pre[(size_t)rev.preW] = rin;
+        int pr = rev.preW - pre;
+        if (pr < 0) pr += PN;
+        const float xin = rev.pre[(size_t)pr];
+        rev.preW = (rev.preW + 1) % PN;
+        float o[8];
+        for (int j = 0; j < 8; ++j) o[j] = rev.line[j][(size_t)rev.pos[j]];
+        /* Hadamard mixing */
+        float h[8];
+        for (int j = 0; j < 8; ++j) h[j] = o[j];
+        for (int s = 1; s < 8; s <<= 1)
+            for (int j = 0; j < 8; j += 2 * s)
+                for (int q = j; q < j + s; ++q) { const float a = h[q], b = h[q + s]; h[q] = a + b; h[q + s] = a - b; }
+        for (int j = 0; j < 8; ++j) {
+            float x = h[j] * 0.35355339f * rg[j];
+            rev.hs[j] += shA * (x - rev.hs[j]);
+            x = rev.hs[j] + (x - rev.hs[j]) * shG;
+            rev.line[j][(size_t)rev.pos[j]] = x + xin * (j & 1 ? -0.5f : 0.5f);
+            if (++rev.pos[j] >= rev.len[j]) rev.pos[j] = 0;
+        }
+        float rL = (o[0] + o[2] + o[4] + o[6]) * 0.5f, rR = (o[1] + o[3] + o[5] + o[7]) * 0.5f;
+        rev.lpL += rlA * (rL - rev.lpL); rev.lpR += rlA * (rR - rev.lpR);
+        rev.hpL += rhA * (rev.lpL - rev.hpL); rev.hpR += rhA * (rev.lpR - rev.hpR);
+        rL = (rev.lpL - rev.hpL) * rVol; rR = (rev.lpR - rev.hpR) * rVol;
+        /* the main bus */
+        float mL = bufML[(size_t)i], mR = bufMR[(size_t)i];
+        if (!delPost) { mL += dL; mR += dR; }
+        if (!revPost) { mL += rL; mR += rR; }
+        if (amt > 0.002f) {
+            const float o0 = std::tanh(dg * sym);
+            const float gc = 1.0f / (1.0f + amt * 2.5f);
+            mL = (std::tanh(dg * (mL + sym)) - o0) * gc;
+            mR = (std::tanh(dg * (mR + sym)) - o0) * gc;
+        }
+        /* compressor (with its side-chain EQ) */
+        float sc = 0.5f * (mL + mR);
+        if (seq == 1) sc = (scState += scA * (sc - scState));
+        else if (seq == 2 || seq == 3) { scState += scA * (sc - scState); sc -= scState; }
+        const float lv = 20.0f * std::log10(std::fabs(sc) + 1.0e-9f);
+        cmpEnv = lv > cmpEnv ? cAtk * cmpEnv + (1.0f - cAtk) * lv : cRel * cmpEnv + (1.0f - cRel) * lv;
+        const float gr = cmpEnv > thr ? (cmpEnv - thr) * (1.0f - 1.0f / ratio) : 0.0f;
+        const float cg = std::pow(10.0f, -gr / 20.0f) * mup;
+        mL = (mL * (1.0f - cMix) + mL * cg * cMix) * cVol;
+        mR = (mR * (1.0f - cMix) + mR * cg * cMix) * cVol;
+        if (delPost) { mL += dL; mR += dR; }
+        if (revPost) { mL += rL; mR += rR; }
+        mL *= vol; mR *= vol;
+        /* hearing safety: no DC, no broken numbers, nothing above -3 dBFS */
+        dcXL += 0.0005f * (mL - dcXL); dcXR += 0.0005f * (mR - dcXR);
+        mL -= dcXL; mR -= dcXR;
+        if (!std::isfinite(mL) || !std::isfinite(mR)) {
+            mL = mR = 0.0f;
+            prepare(sr);
+            return;
+        }
+        const float pk = std::max(std::fabs(mL), std::fabs(mR));
+        const float need = pk > 0.7079f ? 0.7079f / pk : 1.0f;
+        limGain = need < limGain ? need : limGain * relLim + (1.0f - relLim) * 1.0f;
+        if (limGain > need) limGain = need;
+        L[i] = mL * limGain;
+        R[i] = mR * limGain;
+    }
+    float pk = 0.0f;
+    for (int i = 0; i < n; ++i) pk = std::max(pk, std::max(std::fabs(L[i]), std::fabs(R[i])));
+    mainLevel.store(std::max(pk, mainLevel.load() * 0.85f));
+}
+} // namespace hz
