@@ -679,8 +679,25 @@ float Engine::voiceTick(Voice &v, const float *)
 
 /* ---------- the block ---------- */
 
+void Engine::panic()
+{
+    for (auto &v : voice) { v.active = false; v.tailFade = 0.0f; v.tailOut = 0.0f; v.slDur = 0.0f; }
+    std::fill(dlyL.begin(), dlyL.end(), 0.0f);
+    std::fill(dlyR.begin(), dlyR.end(), 0.0f);
+    for (auto &l : rev.line) std::fill(l.begin(), l.end(), 0.0f);
+    std::fill(rev.pre.begin(), rev.pre.end(), 0.0f);
+    for (float &x : rev.lp) x = 0.0f;
+    for (float &x : rev.hs) x = 0.0f;
+    rev.hpL = rev.hpR = rev.lpL = rev.lpR = 0.0f;
+    dlyHL = dlyHR = dlyLL = dlyLR = 0.0f;
+    clkEnv = 0.0f;
+    dcL = dcR = dcXL = dcXR = 0.0f;
+    cmpEnv = 0.0f; cmpGain = 1.0f; scState = scState2 = 0.0f;
+}
+
 void Engine::process(float *L, float *R, int n, const Transport &tr, float *const *vout)
 {
+    if (panicReq.exchange(false)) panic();
     for (int off = 0; off < n;) {
         const int m = std::min(MAXBLOCK, n - off);
         Transport t2 = tr;

@@ -419,6 +419,18 @@ int main()
         }
         CHECK(tail[1] > tail[0] * 1.3f, "accent tail %.4f vs %.4f", tail[1], tail[0]);
     }
+    /* STOP twice: an endless sound and the reverb's tail silent at once */
+    {
+        auto e = fresh(SR);
+        e->setParam(pidx(T_BD, TP_SRC3), 1.0f);
+        e->setParam(pidx(T_BD, TP_A_HLD), 1.0f);
+        e->setParam(pidx(T_BD, TP_A_REV), 1.0f);
+        e->hit(T_BD, 1.0f);
+        run(*e, SR, 0.5f);
+        e->panicReq.store(true);
+        const Out o = run(*e, SR, 0.2f);
+        CHECK(o.peak < 1.0e-4f, "panic: still %.5f", o.peak);
+    }
     std::printf("%d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }

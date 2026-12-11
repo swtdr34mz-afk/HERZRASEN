@@ -133,6 +133,7 @@ public:
     std::atomic<int> stepNow[hz::NTR];
     std::atomic<juce::uint32> flashUntil[hz::NTR];
     std::atomic<float> level[hz::NVOICE];
+    void panic() { engine->panicReq.store(true); }   /* every sound and effect tail off, now */
     /* the step each track last really played (its condition true), and how many hits so far: the STUDIO lights it */
     int firedStep(int t) const { return engine->fired[t].load(); }
     uint32_t firedNum(int t) const { return engine->firedCount[t].load(); }

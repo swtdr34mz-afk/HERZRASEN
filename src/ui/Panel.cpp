@@ -1684,6 +1684,10 @@ void Panel::transport(int k, const juce::ModifierKeys &m)
         if (gridRec) { proc.liveRec.store(true); gridRec = false; }
         proc.setInternalPlay(!proc.internalPlay.load());
     } else {
+        /* STOP twice (or STOP while it stands): everything silent at once - hanging sounds, delay and reverb tails */
+        const auto now = juce::Time::getMillisecondCounter();
+        if (!proc.playing() || now - lastStop < 700) { proc.panic(); message("ALL SOUND OFF"); }
+        lastStop = now;
         proc.setInternalPlay(false);
         proc.liveRec.store(false);
     }

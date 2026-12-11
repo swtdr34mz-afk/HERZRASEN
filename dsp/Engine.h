@@ -222,6 +222,8 @@ public:
     std::atomic<float> mainLevel{0.0f};
     std::atomic<float> gainReduction{0.0f};  /* the compressor's, in dB (the display's meter) */
     void restart() { wasPlaying = false; }   /* a new pattern: its loops counted from here */
+    std::atomic<bool> panicReq{false};        /* STOP twice: every sound and every effect tail silenced at once */
+    void panic();
     float ccFilter = 0.0f;                   /* MIDI CC 74: pushes every filter around its knob (-1..1) */
     /* the sound pool (sound locks), the scenes' values (NaN: none) and the performance macros' pushes, set per block */
     PoolSound pool[NPOOL];

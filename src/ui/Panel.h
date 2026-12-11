@@ -50,6 +50,7 @@ public:
     PadMode padMode = PM_PLAY;
     bool fxTrack = false, gridRec = false, funcLatch = false, trkLatch = false, rtrg = false, patMode = false, chainMode = false;
     int bank = 0, stepPage = 0, heldStep = -1;
+    juce::uint32 lastStop = 0;
     bool stepRec = false;   /* STEP RECORDING: a pad puts a trig on the active step, which moves on */
     int recCur = 0;
     void stepRecWrite(int track, float vel, int note);
