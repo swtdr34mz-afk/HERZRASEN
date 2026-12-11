@@ -284,6 +284,11 @@ const std::vector<ParamDef> &params()
     g(G_TEMPO, "tempo", "Tempo", "BPM", (120.0f - 30.0f) / 270.0f, K_BPM);
     g(G_VOLUME, "volume", "Main Volume", "VOL", 0.8f, K_U);
     g(G_VOICES, "voices", "Voice Mode", "VCE", 0.0f, K_CHOICE, 2, VOICES);
+    g(G_FIX, "fix_vel_on", "Fixed Velocity", "FIX", 0.0f, K_ONOFF, 2, ONOFF);
+    g(G_FIXVEL, "fix_vel", "Fixed Velocity Amount", "FVL", 100.0f / 127.0f, K_U);
+    g(G_CLICK, "click", "Click Track", "CLK", 0.0f, K_ONOFF, 2, ONOFF);
+    g(G_CLKVOL, "click_vol", "Click Volume", "CVL", 0.6f, K_U);
+    g(G_QUANT, "rec_quant", "Live Rec Quantize", "QNT", 0.0f, K_ONOFF, 2, ONOFF);
     return v;
 }
 

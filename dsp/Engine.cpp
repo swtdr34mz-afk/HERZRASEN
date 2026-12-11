@@ -229,7 +229,7 @@ void Engine::schedule(int n, const Transport &tr)
             const Step &s = ts.s[i];
             if (s.type == TRIG_NONE) continue;
             double tm = (double)k * stepLen + (double)s.micro / 24.0 * stepLen;
-            if (k & 1) tm += (swing - 0.5) * 2.0 * stepLen;
+            if ((k & 1) && s.swing) tm += (swing - 0.5) * 2.0 * stepLen;
             if (tm >= p0 && tm < p1) {
                 evs.push_back({(int)((tm - p0) / bps), t, i, k, 1.0f, false});
             }
@@ -262,12 +262,14 @@ void Engine::fire(int track, int stepI, long k, float curve, bool retrig)
         rtOk[track] = ok; rtK[track] = k;
         if (!ok) return;
     }
+    if (s.mute) return;   /* TRIG MUTE */
     if (s.type == TRIG_LOCK) {
         /* a trigless lock: the sound that plays changes, nothing new starts */
         for (float &l : lockNow[track]) l = NaN;
         for (const auto &l : s.lock) if (l.p < NLOCKABLE) lockNow[track][l.p] = l.v;
         Voice &v = voice[voiceOf(track)];
         if (v.active && v.track == track) std::memcpy(v.lock, lockNow[track], sizeof v.lock);
+        if (s.slide && !retrig) startSlide(track, stepI);
         return;
     }
     float vel = s.vel == 255 ? tp(track, TP_T_VEL) : (float)s.vel / 127.0f;
@@ -278,6 +280,42 @@ void Engine::fire(int track, int stepI, long k, float curve, bool retrig)
     const double stepLen = 0.25 / SPEED_VALUES[std::min<int>(pat.t[track].speed, 6)];
     const float lenSec = (float)(0.125 * std::pow(2.0, lenIdx * 10.0) * stepLen * 60.0 / lastBpm);
     trigger(track, vel, note, lenSec, &s);
+    if (s.slide && !retrig) startSlide(track, stepI);
+}
+
+/* PARAMETER SLIDE: from this trig's values to the next trig's, done when the next trig comes */
+void Engine::startSlide(int track, int stepI)
+{
+    Voice &v = voice[voiceOf(track)];
+    if (v.track != track) return;
+    const TrackSeq &ts = pat.t[track];
+    const int len = std::max<int>(1, ts.length);
+    int d = 1;
+    for (; d < len; ++d) if (ts.s[(stepI + d) % len].type != TRIG_NONE) break;
+    const Step &nx = ts.s[(stepI + d) % len];
+    const double stepLen = 0.25 / SPEED_VALUES[std::min<int>(ts.speed, 6)];
+    v.slDur = (float)(d * stepLen * 60.0 / lastBpm);
+    v.slT = 0.0f;
+    bool any = false;
+    for (int p = 0; p < NLOCKABLE; ++p) {
+        const float base = v.sound >= 0 ? pool[v.sound].v[p] : tp(track, p);
+        const float a = std::isnan(v.lock[p]) ? base : v.lock[p];
+        const float b = nx.lockOr(p, base);
+        v.slOn[p] = std::fabs(a - b) > 1.0e-6f && p != TP_S_SMP && p != TP_X_SMP;
+        v.slA[p] = a; v.slB[p] = b;
+        any = any || v.slOn[p];
+    }
+    if (!any) v.slDur = 0.0f;
+}
+
+void Engine::runSlide(Voice &v, float sec)
+{
+    if (v.slDur <= 0.0f) return;
+    v.slT += sec;
+    const float a = std::min(1.0f, v.slT / v.slDur);
+    for (int p = 0; p < NLOCKABLE; ++p) if (v.slOn[p]) v.lock[p] = v.slA[p] + (v.slB[p] - v.slA[p]) * a;
+    if (v.track >= 0) std::memcpy(lockNow[v.track], v.lock, sizeof v.lock);
+    if (a >= 1.0f) v.slDur = 0.0f;
 }
 
 void Engine::hit(int track, float vel, int note, float lenSec)
@@ -299,6 +337,7 @@ void Engine::trigger(int track, float vel, int note, float lenSec, const Step *s
     v.track = track;
     v.mach = mach;
     for (float &l : v.lock) l = NaN;
+    v.slDur = 0.0f;
     if (s)
         for (const auto &l : s->lock) if (l.p < NLOCKABLE) v.lock[l.p] = l.v;
     std::memcpy(lockNow[track], v.lock, sizeof v.lock);
@@ -616,6 +655,9 @@ void Engine::process(float *L, float *R, int n, const Transport &tr, float *cons
         schedule(m, t2);
         /* nothing plays and the effects have rung out: no work at all (only the LFOs' clocks keep going) */
         bool any = !evs.empty();
+        const bool clk = tr.playing && gp(G_CLICK) > 0.5f;
+        const double bps = tr.bpm / 60.0 / sr;
+        any = any || clk || clkEnv > 1.0e-4f;
         for (const auto &v : voice) any = any || v.active || v.tailFade > 0.0f;
         if (!any && idleSamples > (long)(sr * 12.0f)) {
             std::fill(L + off, L + off + m, 0.0f);
@@ -642,7 +684,7 @@ void Engine::process(float *L, float *R, int n, const Transport &tr, float *cons
         for (int c0 = 0; c0 < m; c0 += CHUNK) {
             const int c1 = std::min(m, c0 + CHUNK);
             runLfos(c1 - c0, t2);
-            for (auto &v : voice) if (v.active) voiceBlock(v);
+            for (auto &v : voice) if (v.active) { runSlide(v, (float)(c1 - c0) / sr); voiceBlock(v); }
             for (int i = c0; i < c1; ++i) {
                 while (ei < evs.size() && evs[ei].pos <= i) {
                     const Ev &e = evs[ei++];
@@ -673,6 +715,26 @@ void Engine::process(float *L, float *R, int n, const Transport &tr, float *cons
                         else v.quiet = 0.0f;
                         if (v.quiet > 0.08f || (v.astage == 2 && v.aenv < 1.0e-5f)) v.active = false;
                     }
+                }
+            }
+        }
+        /* the click track: a short blip on every beat, a higher one on the bar */
+        if (clk || clkEnv > 1.0e-4f) {
+            const float vol = 0.35f * gp(G_CLKVOL), dec = std::exp(-1.0f / (0.014f * sr));
+            for (int i = 0; i < m; ++i) {
+                if (clk) {
+                    const double q0 = t2.ppq + (double)i * bps, q1 = q0 + bps;
+                    const double bt = std::ceil(q0);
+                    if (bt < q1) {
+                        const long beat = (long)bt;
+                        clkEnv = 1.0f; clkPh = 0.0; clkF = beat % 4 == 0 ? 2000.0f : 1200.0f;
+                    }
+                }
+                if (clkEnv > 1.0e-4f) {
+                    const float y = (float)std::sin(clkPh) * clkEnv * vol;
+                    clkPh += 6.283185307 * clkF / sr;
+                    clkEnv *= dec;
+                    bufML[(size_t)i] += y; bufMR[(size_t)i] += y;
                 }
             }
         }

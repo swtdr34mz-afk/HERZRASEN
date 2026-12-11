@@ -52,6 +52,9 @@ struct Step {
     int8_t rtrVel = 0;          /* -127..127: the retrigs fade out (-) or in (+) */
     uint8_t cond = C_NONE, condA = 0, condB = 0;
     uint8_t synTrig = 1, smpTrig = 1, envTrig = 1, lfoTrig = 1;
+    uint8_t mute = 0;           /* TRIG MUTE: the trig stays, it plays nothing */
+    uint8_t slide = 0;          /* PARAMETER SLIDE: the values glide to the next trig's */
+    uint8_t swing = 1;          /* a swing trig: on an off step it takes the pattern's swing */
     int16_t sound = -1;         /* a sound lock: a sound of the pool plays on this step (-1: the track's own) */
     Lock lock[NLOCK];
     bool hasLock(int p) const;
@@ -173,6 +176,10 @@ struct Voice {
     float srcAbs = 0.0f;            /* the source's level (machine and sample) */
     /* the trig's locks (NaN: the knob) and what the LFO adds */
     float lock[NLOCKABLE];
+    /* a parameter slide: these locks glide from A to B until the next trig */
+    float slA[NLOCKABLE], slB[NLOCKABLE];
+    bool slOn[NLOCKABLE] = {};
+    float slT = 0.0f, slDur = 0.0f;
     float mod[NLOCKABLE] = {};
     VoiceCoef vc;
     float noise() { rng = rng * 1664525u + 1013904223u; return (float)(int32_t)rng * (1.0f / 2147483648.0f); }
@@ -278,6 +285,10 @@ private:
     float fxEff(int g) const;
     float fxMod[NGLOBAL] = {};
     double lastBpm = 120.0;
+    double clkPh = 0.0;                 /* the click track */
+    float clkEnv = 0.0f, clkF = 1000.0f;
+    void startSlide(int track, int stepI);
+    void runSlide(Voice &v, float sec);
     long idleSamples = 0;               /* nothing sounding for this long: the FX rest too */
 };
 } // namespace hz

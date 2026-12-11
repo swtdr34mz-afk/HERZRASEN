@@ -74,6 +74,9 @@ enum Global {
     G_FL_SPD, G_FL_MUL, G_FL_FAD, G_FL_DST, G_FL_WAV, G_FL_SPH, G_FL_MOD, G_FL_DEP,
     G_ACCENT, G_SWING, G_TEMPO, G_VOLUME,
     G_VOICES,                           /* CLASSIC: paired tracks cut each other; SPLIT: every track its own voice */
+    G_FIX, G_FIXVEL,                    /* FIXED VELOCITY for the pads */
+    G_CLICK, G_CLKVOL,                  /* the click track */
+    G_QUANT,                            /* live recording: on the step (ON) or with its micro timing (OFF) */
     NGLOBAL
 };
 constexpr int NFXLFODST = G_FL_SPD;   /* the FX LFO's destinations: delay, reverb, distortion, compressor */

@@ -11,3 +11,5 @@
 - New trig conditions: FIL% (a chance only in fills), >=N (from the N-th loop on), <N (only before it); the euclidean generator
 - DAW: DAWLESS / DAW mode, the General MIDI drum map, the selected track chromatic from note 60, eight stereo outs (one per voice)
 - The sequencer: up to 64 steps per track, length and speed per track, parameter locks, trigless locks, trig conditions, retrigs, micro timing, accent, swing
+- Parameter slide, trig mute and swing trigs (FUNC + E / G / H on a held step)
+- Step recording (REC, then STOP), fixed velocity, a click track, live recording with micro timing or quantized

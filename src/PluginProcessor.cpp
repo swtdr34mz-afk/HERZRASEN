@@ -208,6 +208,7 @@ int HzProcessor::saveStepAsSound(int track, int step)
 /* ------------------------------------------------------------------------------------------ playing */
 void HzProcessor::hit(int track, float vel, int note)
 {
+    if (value(hz::gidx(hz::G_FIX)) > 0.5f) vel = std::max(1.0f / 127.0f, value(hz::gidx(hz::G_FIXVEL)));   /* FIXED VELOCITY */
     int a, c, b, m;
     hitFifo.prepareToWrite(1, a, c, b, m);
     if (c > 0) hits[a] = {track, vel, note};
@@ -388,12 +389,18 @@ void HzProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuffe
             if (t.playing && liveRec.load()) {
                 const int len = e.pat.t[h.track].length;
                 const double sl = 0.25 / SPEED_VALUES[std::min<int>(e.pat.t[h.track].speed, 6)];
-                const int st = (int)std::lround(t.ppq / sl) % std::max(1, len);
+                const double pos = t.ppq / sl;
+                const long near = std::lround(pos);
+                const int st = (int)(((near % std::max(1, len)) + len) % std::max(1, len));
+                /* QUANTIZE off (the Rytm's default): the hit keeps its micro timing */
+                const bool q = value(hz::gidx(hz::G_QUANT)) > 0.5f;
+                const int micro = q ? 0 : juce::jlimit(-23, 23, (int)std::lround((pos - (double)near) * 24.0));
                 const juce::SpinLock::ScopedTryLockType lk(lock);
                 if (lk.isLocked()) {
                     Step &s = pats[(size_t)curPat.load()].t[h.track].s[st];
                     s.type = TRIG_NOTE;
                     s.vel = (uint8_t)juce::jlimit(1, 127, (int)(h.vel * 127.0f));
+                    s.micro = (int8_t)micro;
                     ++patVersion;
                 }
             }

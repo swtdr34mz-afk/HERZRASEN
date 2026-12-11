@@ -685,7 +685,7 @@ void Panel::build()
     qper->lit = [this] { return padMode == PM_PERF ? 1.0f : 0.0f; };
     qper->onDown = [this](const juce::ModifierKeys &) { padMode = padMode == PM_PERF ? PM_PLAY : PM_PERF; };
     auto *gear = key(108.0f, 219.0f, 44.0f, 36.0f, "", 7);
-    gear->onDown = [this](const juce::ModifierKeys &) { setPage(page == P_SETUP ? P_SRC : P_SETUP); };
+    gear->onDown = [this](const juce::ModifierKeys &) { setPage(page == P_SETUP ? P_SETUP2 : page == P_SETUP2 ? P_SRC : P_SETUP); };
     const char *const MODE[5] = {"PLAY", "MUTE", "CHRO", "SCNE", "PERF"};
     const float MODE_X[5] = {227.0f, 303.0f, 377.0f, 451.0f, 526.0f};
     for (int i = 0; i < 5; ++i) {
@@ -723,7 +723,15 @@ void Panel::build()
     trk->onDown = [this](const juce::ModifierKeys &) { trkLatch = !trkLatch; };
     auto *rt = key(108.0f, 668.0f, 56.0f, 38.0f, "RTRG");
     rt->lit = [this] { return rtrg ? 1.0f : 0.0f; };
-    rt->onDown = [this](const juce::ModifierKeys &) { rtrg = !rtrg; message(rtrg ? "RETRIG PADS ON" : "RETRIG PADS OFF", "A HELD PAD REPEATS IN 1/16"); };
+    rt->onDown = [this](const juce::ModifierKeys &m) {
+        if (func(m)) {   /* FUNC + RTRG: the click track on/off */
+            funcLatch = false;
+            const bool on = proc.value(gidx(G_CLICK)) < 0.5f;
+            proc.setValue(gidx(G_CLICK), on ? 1.0f : 0.0f);
+            message(on ? "CLICK ON" : "CLICK OFF", "VOLUME: SETUP 2");
+            return;
+        }
+        rtrg = !rtrg; message(rtrg ? "RETRIG PADS ON" : "RETRIG PADS OFF", "A HELD PAD REPEATS IN 1/16"); };
     /* YES / NO, the arrows */
     auto *yes = key(828.0f, 392.0f, 46.0f, 36.0f, "YES");
     yes->onDown = [this](const juce::ModifierKeys &) {
@@ -740,6 +748,12 @@ void Panel::build()
     auto *no = key(828.0f, 466.0f, 46.0f, 36.0f, "NO");
     no->onDown = [this](const juce::ModifierKeys &m) {
         if (func(m)) { proc.reloadKit(); message("KIT RELOADED"); funcLatch = false; return; }
+        if (stepRec) {   /* STEP RECORDING: a rest (the trig there goes) */
+            const int t = sel(), s = recCur;
+            proc.editCurrent([&](Pattern &p) { p.t[t].s[s].clear(); });
+            stepRecNext();
+            return;
+        }
         heldStep = -1;
         patMode = false;
     };
@@ -773,11 +787,15 @@ void Panel::build()
                 const int s = heldStep, t = sel();
                 proc.editCurrent([&](Pattern &p) {
                     Step &st = p.t[t].s[s];
-                    if (i == 4) st.synTrig = !st.synTrig;
+                    if (i == 4) st.mute = !st.mute;
                     if (i == 5) st.accent = !st.accent;
-                    if (i == 6) st.micro = st.micro == 0 ? 8 : 0;
-                    if (i == 7) st.retrig = !st.retrig;
+                    if (i == 6) st.swing = !st.swing;
+                    if (i == 7) st.slide = !st.slide;
                 });
+                const Step &st = proc.current().t[t].s[s];
+                static const char *const NM[4] = {"TRIG MUTE", "ACCENT", "SWING TRIG", "PARAMETER SLIDE"};
+                const bool on = i == 4 ? st.mute : i == 5 ? st.accent : i == 6 ? st.swing : st.slide;
+                message(juce::String(NM[i - 4]) + (on ? " ON" : " OFF"), "STEP " + juce::String(s + 1));
                 funcLatch = false;
                 return;
             }
@@ -803,7 +821,10 @@ void Panel::build()
     song->onDown = [this](const juce::ModifierKeys &) { proc.setChain({}); message("CHAIN CLEARED", "SONG MODE: NEXT UPDATE"); };
     /* REC / PLAY / STOP, FILL, PAGE */
     auto *rec = key(1190.0f, 655.0f, 62.0f, 50.0f, "", 1);
-    rec->lit = [this] { return gridRec || proc.liveRec.load() ? 1.0f : 0.0f; };
+    rec->lit = [this] {
+        if (stepRec) return (juce::Time::getMillisecondCounter() / 160) % 3 == 0 ? 0.25f : 1.0f;   /* blinks */
+        return gridRec || proc.liveRec.load() ? 1.0f : 0.0f;
+    };
     rec->onDown = [this](const juce::ModifierKeys &m) { transport(0, m); };
     auto *pl = key(1275.0f, 655.0f, 62.0f, 50.0f, "", 2);
     pl->lit = [this] { return proc.playing() ? 1.0f : 0.0f; };
@@ -849,7 +870,7 @@ enum Special { S_NOTE, S_VEL, S_LEN, S_COND, S_ARG, S_MICRO, S_RTRG, S_SND, S_RL
 juce::String Panel::pageName() const
 {
     static const char *const N[NPAGE] = {"TRIG", "SRC", "SMPL", "FLTR", "AMP", "LFO", "TRIG 2", "SMPL 2", "FLTR 2", "LFO 2",
-                                         "EUCLID", "DELAY", "REVERB", "DIST", "COMP", "FX LFO", "SETUP"};
+                                         "EUCLID", "DELAY", "REVERB", "DIST", "COMP", "FX LFO", "SETUP", "SETUP 2"};
     return N[page];
 }
 
@@ -931,6 +952,15 @@ Panel::Slot Panel::slot(int k) const
         case 5: return sp("DAW", S_DAW);
         case 6: return sp("SEP", S_SEP);
         default: return gS(G_VOLUME, "VOL");
+        }
+    case P_SETUP2:
+        switch (k) {
+        case 0: return gS(G_FIX, "FIX");
+        case 1: return gS(G_FIXVEL, "FVL");
+        case 2: return gS(G_CLICK, "CLK");
+        case 3: return gS(G_CLKVOL, "CVL");
+        case 4: return gS(G_QUANT, "QNT");
+        default: return {};
         }
     default: return {};
     }
@@ -1128,7 +1158,10 @@ void Panel::padDown(int i, float vel, const juce::ModifierKeys &m)
     padHeld = i;
     switch (padMode) {
     case PM_MUTE: proc.mutes.store(proc.mutes.load() ^ (1u << i)); return;
-    case PM_CHRO: proc.hit(sel(), vel, i - 5); return;
+    case PM_CHRO:
+        proc.hit(sel(), vel, i - 5);
+        if (stepRec) stepRecWrite(sel(), vel, i - 5);
+        return;
     case PM_SCENE:
         if (func(m)) { proc.sceneOn.store(proc.sceneOn.load() == i ? -1 : i); funcLatch = false; }
         else proc.sceneOn.store(i);
@@ -1140,6 +1173,7 @@ void Panel::padDown(int i, float vel, const juce::ModifierKeys &m)
     default: break;
     }
     if (!trkLatch) proc.hit(i, vel);
+    if (!trkLatch && stepRec) stepRecWrite(i, vel, 127);
     proc.selTrack.store(i);
     knobs[2]->rebind(pidx(i, TP_A_VOL));
     if (rtrg) rtrgNext = juce::Time::getMillisecondCounter() + 125;
@@ -1165,6 +1199,7 @@ void Panel::stepClick(int i, const juce::ModifierKeys &m, bool longPress)
                 proc.patternEmpty(p) ? "(EMPTY)" : "");
         return;
     }
+    if (stepRec && !longPress && !func(m)) { recCur = s; return; }   /* STEP RECORDING: the active step */
     if (longPress) {   /* latch the step: the encoders lock it */
         heldStep = heldStep == s ? -1 : s;
         if (heldStep >= 0 && page != P_TRIG && page != P_TRIG2 && (page >= P_DLY)) setPage(P_SRC);
@@ -1183,6 +1218,26 @@ void Panel::stepClick(int i, const juce::ModifierKeys &m, bool longPress)
     });
 }
 
+void Panel::stepRecWrite(int track, float vel, int note)
+{
+    if (proc.value(gidx(G_FIX)) > 0.5f) vel = proc.value(gidx(G_FIXVEL));
+    const int s = recCur;
+    proc.editCurrent([&](Pattern &p) {
+        Step &st = p.t[track].s[s];
+        st.type = TRIG_NOTE;
+        st.vel = (uint8_t)juce::jlimit(1, 127, (int)std::lround(vel * 127.0f));
+        st.note = (int8_t)note;
+    });
+    stepRecNext();
+}
+
+void Panel::stepRecNext()
+{
+    const int len = juce::jmax(1, (int)proc.current().t[sel()].length);
+    recCur = (recCur + 1) % len;
+    stepPage = recCur / 16;
+}
+
 void Panel::arrow(int dir)
 {
     const int t = sel();
@@ -1197,6 +1252,12 @@ void Panel::arrow(int dir)
         });
         const Step st = proc.current().t[t].s[s];
         message("STEP " + juce::String(s + 1), "UTIME " + juce::String(st.micro) + "  RTRG " + (st.retrig ? "1/" + juce::String(RTR_RATES[st.rtrRate]) : juce::String("OFF")));
+        return;
+    }
+    if (stepRec && (dir == 2 || dir == 3)) {   /* STEP RECORDING: move the active step */
+        const int len = juce::jmax(1, (int)proc.current().t[t].length);
+        recCur = (recCur + (dir == 2 ? 1 : len - 1)) % len;
+        stepPage = recCur / 16;
         return;
     }
     if (dir == 2 || dir == 3) {
@@ -1224,6 +1285,14 @@ void Panel::transport(int k, const juce::ModifierKeys &m)
             else if (patMode && clipP) { proc.editCurrent([&](Pattern &p) { p = clipPattern; }); message("PATTERN PASTED"); }
             else if (clipT) { proc.editCurrent([&](Pattern &p) { p.t[t] = clipTrack; }); message("TRACK PASTED"); }
         }
+        return;
+    }
+    if (k == 0 && stepRec) { stepRec = false; message("STEP RECORDING OFF"); return; }
+    if (k == 2 && gridRec && !proc.playing()) {   /* REC, then STOP: STEP RECORDING */
+        gridRec = false;
+        stepRec = true;
+        recCur = stepPage * 16;
+        message("STEP RECORDING", "PADS: A TRIG, NO: A REST");
         return;
     }
     if (k == 0) {
@@ -1300,7 +1369,8 @@ void Panel::poll()
             kind = s < NSTEP ? ts.s[s].type : 0;
             play = proc.playing() && proc.stepNow[t].load() == s;
             for (const auto &l : ts.s[s].lock) locks = locks || l.p != 255;
-            held = heldStep == s;
+            held = heldStep == s || (stepRec && recCur == s);
+            dim = dim || (kind != 0 && ts.s[s].mute);   /* a muted trig: dark */
         }
         if (k->kind != kind || k->play != play || k->locks != locks || k->held != held || k->dim != dim) {
             k->kind = kind; k->play = play; k->locks = locks; k->held = held; k->dim = dim;
@@ -1372,7 +1442,7 @@ juce::Image Panel::makeBackground(float sc)
     const char *const LEDN[4] = {"Sequential", "Direct Start", "Direct Jump", "Temp Jump"};
     for (int i = 0; i < 3; ++i) sub(g, LEDN[i], L::BANK_X[i], L::LED_Y + 12.0f, 86.0f);
     sub(g, LEDN[3], 1059.0f, L::LED_Y + 21.0f, 86.0f);
-    const char *const BS[4] = {"Trig Mute", "Accent", "Swing", "Retrig"};
+    const char *const BS[4] = {"Trig Mute", "Accent", "Swing", "Slide"};
     for (int i = 0; i < 4; ++i) sub(g, BS[i], L::BANK_X[i], L::BANK_Y1 + 35.0f, 86.0f);
     sub(g, "New Chain", 1232.0f, 580.0f);
     sub(g, "Clear Chain", 1320.0f, 580.0f);

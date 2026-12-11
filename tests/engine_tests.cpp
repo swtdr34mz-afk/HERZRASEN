@@ -350,6 +350,51 @@ int main()
         const Out o = run(*e, SR, 4.0f, tr);
         CHECK(o.finite && o.peak <= 0.709f, "all knobs up: finite %d, peak %.3f", o.finite, o.peak);
     }
+    /* TRIG MUTE: four trigs, one muted, three hits */
+    {
+        auto e = fresh(SR);
+        shortKit(*e);
+        for (int s : {0, 4, 8, 12}) e->pat.t[T_BD].s[s].type = TRIG_NOTE;
+        e->pat.t[T_BD].s[8].mute = 1;
+        const Out o = run(*e, SR, 1.99f, tr);
+        CHECK(onsets(o, SR) == 3, "trig mute: %d hits", onsets(o, SR));
+    }
+    /* swing trigs: the swing moves an off-step trig only while it is a swing trig */
+    for (int sw = 0; sw < 2; ++sw) {
+        auto e = fresh(SR);
+        shortKit(*e);
+        e->setParam(gidx(G_SWING), 1.0f);
+        e->pat.t[T_BD].s[1].type = TRIG_NOTE;
+        e->pat.t[T_BD].s[1].swing = (uint8_t)sw;
+        const Out o = run(*e, SR, 0.5f, tr);
+        int first = -1;
+        for (size_t i = 0; i < o.l.size(); ++i) if (std::fabs(o.l[i]) > 0.01f) { first = (int)i; break; }
+        const int want = (int)((sw ? 0.125 + 0.6 * 0.125 : 0.125) * SR);
+        CHECK(std::abs(first - want) < 100, "swing trig %d: hit at %d, want %d", sw, first, want);
+    }
+    /* PARAMETER SLIDE: a lock glides to the next trig's value, half way after half the way */
+    {
+        auto e = fresh(SR);
+        e->setParam(pidx(T_BD, TP_SRC3), 1.0f);
+        Step &a = e->pat.t[T_BD].s[0];
+        a.type = TRIG_NOTE; a.slide = 1; a.setLock(TP_A_VOL, 1.0f);
+        Step &b = e->pat.t[T_BD].s[8];
+        b.type = TRIG_LOCK; b.setLock(TP_A_VOL, 0.1f);
+        run(*e, SR, 0.5f, tr);
+        const float mid = e->voiceAt(TR_VOICE[T_BD]).lock[TP_A_VOL];
+        CHECK(std::fabs(mid - 0.55f) < 0.06f, "slide: half way %.3f, want 0.55", mid);
+        Transport t2 = tr; t2.ppq = 1.0;
+        run(*e, SR, 0.6f, t2);
+        const float end = e->voiceAt(TR_VOICE[T_BD]).lock[TP_A_VOL];
+        CHECK(std::fabs(end - 0.1f) < 0.02f, "slide: at the next trig %.3f, want 0.1", end);
+    }
+    /* the click track: four beats in two seconds at 120 BPM, nothing when it's off */
+    for (int on = 0; on < 2; ++on) {
+        auto e = fresh(SR);
+        e->setParam(gidx(G_CLICK), (float)on);
+        const Out o = run(*e, SR, 1.99f, tr);
+        CHECK(onsets(o, SR) == (on ? 4 : 0) && o.finite, "click %d: %d hits", on, onsets(o, SR));
+    }
     std::printf("%d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }

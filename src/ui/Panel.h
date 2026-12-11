@@ -38,12 +38,16 @@ public:
 
     /* the pages */
     enum Page { P_TRIG, P_SRC, P_SMPL, P_FLTR, P_AMP, P_LFO, P_TRIG2, P_SMPL2, P_FLTR2, P_LFO2, P_EUCLID,
-                P_DLY, P_REV, P_DIS, P_CMP, P_FXLFO, P_SETUP, NPAGE };
+                P_DLY, P_REV, P_DIS, P_CMP, P_FXLFO, P_SETUP, P_SETUP2, NPAGE };
     enum PadMode { PM_PLAY, PM_MUTE, PM_CHRO, PM_SCENE, PM_PERF };
     Page page = P_SRC;
     PadMode padMode = PM_PLAY;
     bool fxTrack = false, gridRec = false, funcLatch = false, trkLatch = false, rtrg = false, patMode = false, chainMode = false;
     int bank = 0, stepPage = 0, heldStep = -1;
+    bool stepRec = false;   /* STEP RECORDING: a pad puts a trig on the active step, which moves on */
+    int recCur = 0;
+    void stepRecWrite(int track, float vel, int note);
+    void stepRecNext();
     int euclidPls = 4, euclidStp = 16, euclidRot = 0;
     std::vector<int> chainBuild;
     int tapCount = 0;
