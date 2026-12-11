@@ -18,4 +18,5 @@
 - Section Zoom: keine Sektionen (Panel ist ein Instrument); ggf. später.
 
 ## Nächster Schritt
+- 11.12. spät: Homepage-Branch herzrasen hat das neue Manual + neue Bilder (d4328c2). Tom stellt Default-Branch auf main, dann hold weg -> Release 1.0.0, danach Homepage-Branch mergen.
 Tom testet den Windows-Build aus PR #1, sagt "raus" -> Label hold entfernen, Homepage-Branch mergen.

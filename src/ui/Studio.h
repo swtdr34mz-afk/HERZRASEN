@@ -59,7 +59,7 @@ private:
     int flashStep[hz::NTR] = {};
     hz::Pattern clip;
     bool clipOk = false;
-    int clipTrack = 0, tick = 0;
+    int clipTrack = 0, tick = 0, lastVer = -1;
     std::array<std::array<uint16_t, hz::NTR>, 16> preview{};   /* the bank's patterns, their first 16 steps */
     std::unique_ptr<juce::FileChooser> chooser;
     void timerCallback() override;

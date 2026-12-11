@@ -84,7 +84,12 @@ void Studio::timerCallback()
                 preview[(size_t)i][(size_t)t] = b;
             }
         }
-    repaint();
+    /* (only drawn when something moves: playing, an edit, a flash, the mouse on it - otherwise three times a second) */
+    bool flashing = false;
+    for (int t = 0; t < NTR; ++t) flashing = flashing || now < flashUntil[t] + 40;
+    const int ver = proc.patVersion.load();
+    if (proc.playing() || flashing || ver != lastVer || isMouseOverOrDragging(true) || tick % 10 == 0) repaint();
+    lastVer = ver;
 }
 
 /* ------------------------------------------------------------------------------------------- the picture */
