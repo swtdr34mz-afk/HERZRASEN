@@ -106,6 +106,11 @@ struct VoiceCoef {   /* a voice's coefficients for one chunk */
     double sRate = 1, sA = 0, sB = 0;
     float sLev = 0, sBits = 0;
     bool sLoop = false, sRev2 = false;
+    double s2Rate = 1;              /* the second sample */
+    float s2Lev = 0;
+    float srr = 1.0f;               /* sample-rate reduction: the held samples' step (1: off) */
+    float bwH = 0, bwL = 0;         /* the base-width filter's g (0: off) */
+    bool bwPost = true;
 };
 struct Voice {
     int track = -1;
@@ -135,6 +140,11 @@ struct Voice {
     const SampleData *smp = nullptr;
     double spos = 0.0;
     bool sOn = false;
+    const SampleData *smp2 = nullptr;
+    double spos2 = 0.0;
+    bool s2On = false;
+    float srrPh = 0.0f, srrHold = 0.0f;
+    Svf bwHp, bwLp;
     /* the voice's processing */
     Svf filt;
     float lp1 = 0.0f, hp1 = 0.0f;
@@ -178,23 +188,28 @@ public:
     /* what the panel shows */
     std::atomic<int> stepNow[NTR];
     std::atomic<uint32_t> flash{0};          /* a bit per track: a hit since the panel last looked */
-    std::atomic<float> level[NVOICE];
+    std::atomic<float> level[NVOICE];       /* per output pair (the eight voices' outs) */
     std::atomic<float> mainLevel{0.0f};
     float ccFilter = 0.0f;                   /* MIDI CC 74: pushes every filter around its knob (-1..1) */
     /* the playing state, for the tests */
     const Voice &voiceAt(int v) const { return voice[v]; }
+    static constexpr int NVOICES_MAX = NTR;
     int loopsPlayed(int track) const { return (int)(lastK[track] < 0 ? 0 : lastK[track] / pat.t[track].length); }
 
 private:
     float sr = 48000.0f;
     std::vector<float> param;
     std::vector<std::unique_ptr<SampleData>> builtin;
-    Voice voice[NVOICE];
+    Voice voice[NTR];                       /* CLASSIC uses 0..7 (the shared voices), SPLIT one per track */
+    int voiceOf(int track) const { return gp(G_VOICES) > 0.5f ? track : TR_VOICE[track]; }
+    float lfo2Ph[NTR] = {}, lfo2Fade[NTR] = {}, lfo2Val[NTR] = {}, lfo2Held[NTR] = {};
+    bool lfo2Run[NTR] = {};
+    float lfo1Mod[NTR][8] = {};             /* what LFO 2 adds to LFO 1's knobs */
     float lfoPh[NTR] = {}, lfoFade[NTR] = {}, lfoVal[NTR] = {}, lfoHeld[NTR] = {};
     bool lfoRun[NTR] = {};
     float fxLfoPh = 0.0f, fxLfoVal = 0.0f;
-    uint32_t lfoSeed[NTR + 1] = {};
-    float lfoRnd[NTR + 1] = {};
+    uint32_t lfoSeed[2 * NTR + 1] = {};
+    float lfoRnd[2 * NTR + 1] = {};
     float lockNow[NTR][NLOCKABLE];          /* the last trig's locks per track (trigless locks change them) */
     /* the sequencer */
     uint32_t rnd = 0x9e3779b9u;

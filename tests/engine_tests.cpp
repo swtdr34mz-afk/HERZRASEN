@@ -89,7 +89,7 @@ int main()
         for (int t = 0; t < NTR; ++t) e->hit(t, 1.0f);
         run(*e, SR, 6.0f);
         int act = 0;
-        for (int v = 0; v < NVOICE; ++v) act += e->voiceAt(v).active ? 1 : 0;
+        for (int v = 0; v < NTR; ++v) act += e->voiceAt(v).active ? 1 : 0;
         CHECK(act == 0, "%d voices still running after the sounds died", act);
     }
     /* a shared voice: OH cuts CH (and plays) */
@@ -259,6 +259,51 @@ int main()
         float lo = 1, hi = 0;
         for (float a0 = 0.2f; a0 < 1.9f; a0 += 0.05f) { const float r = rms(o, SR, a0, a0 + 0.03f); lo = std::min(lo, r); hi = std::max(hi, r); }
         CHECK(hi > 0.02f && lo < hi * 0.2f, "the LFO doesn't move VOL: %.4f..%.4f", lo, hi);
+    }
+    /* beyond the original: SPLIT voices - CH keeps ringing under OH */
+    {
+        auto e = fresh(SR);
+        e->setParam(gidx(G_VOICES), 1.0f);
+        e->setParam(pidx(T_CH, TP_SRC1), 0.9f);
+        e->hit(T_CH, 1.0f);
+        run(*e, SR, 0.01f);
+        e->hit(T_OH, 1.0f);
+        CHECK(e->voiceAt(T_CH).active && e->voiceAt(T_OH).active && e->voiceAt(T_CH).track == T_CH, "SPLIT: CH was cut by OH");
+    }
+    /* LFO 2 on another track: SD's LFO 2 pumps the CB's volume */
+    {
+        auto e = fresh(SR);
+        e->setMachine(T_CB, M_CB_CLASSIC);
+        e->setParam(pidx(T_CB, TP_SRC1), 1.0f);
+        e->setParam(pidx(T_SD, TP_M_DST), choiceValue(1 + TP_A_VOL, NLFO2DST + 1));
+        e->setParam(pidx(T_SD, TP_M_TRK), choiceValue(1 + T_CB, NTR + 1));
+        e->setParam(pidx(T_SD, TP_M_WAV), choiceValue(W_SQR, NWAV));
+        e->setParam(pidx(T_SD, TP_M_SPD), 0.9f);
+        e->setParam(pidx(T_SD, TP_M_DEP), 0.0f);
+        e->hit(T_CB, 1.0f);
+        const Out o = run(*e, SR, 1.5f);
+        float lo = 1, hi = 0;
+        for (float a0 = 0.1f; a0 < 1.4f; a0 += 0.02f) { const float r = rms(o, SR, a0, a0 + 0.015f); lo = std::min(lo, r); hi = std::max(hi, r); }
+        CHECK(hi > 0.005f && lo < hi * 0.2f, "LFO 2 across tracks: %.4f..%.4f", lo, hi);
+    }
+    /* the base-width HP takes the kick's low end away */
+    {
+        auto a = fresh(SR), b = fresh(SR);
+        b->setParam(pidx(T_BD, TP_X_BWH), 0.55f);   /* ~900 Hz */
+        a->hit(T_BD, 1.0f); b->hit(T_BD, 1.0f);
+        const Out oa = run(*a, SR, 0.3f), ob = run(*b, SR, 0.3f);
+        CHECK(rms(ob, SR, 0.0f, 0.3f) < rms(oa, SR, 0.0f, 0.3f) * 0.3f, "base-width HP: %.4f vs %.4f", rms(ob, SR, 0, 0.3f), rms(oa, SR, 0, 0.3f));
+    }
+    /* two samples on one track, with the sample-rate reduction: both sound, all finite */
+    {
+        auto e = fresh(SR);
+        e->setMachine(T_CY, M_DISABLE);
+        e->setParam(pidx(T_CY, TP_S_SMP), choiceValue(7, NSLOT));
+        e->setParam(pidx(T_CY, TP_X_SMP), choiceValue(15, NSLOT));
+        e->setParam(pidx(T_CY, TP_X_SRR), 0.6f);
+        e->hit(T_CY, 1.0f);
+        const Out o = run(*e, SR, 1.0f);
+        CHECK(o.finite && rms(o, SR, 0.6f, 0.9f) > 0.003f, "two samples: %.4f", rms(o, SR, 0.6f, 0.9f));
     }
     /* hearing safety: every knob at the top, every track at once, FX feedback up - finite, under -3 dBFS */
     {

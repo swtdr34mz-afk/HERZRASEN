@@ -108,12 +108,16 @@ static const char *const SCEQ[4] = {"OFF", "LPF", "HPF", "HIT"};
 static const char *const LMUL[24] = {"1", "2", "4", "8", "16", "32", "64", "128", "256", "512", "1K", "2K",
                                      ".1", ".2", ".4", ".8", ".16", ".32", ".64", ".128", ".256", ".512", ".1K",
                                      ".2K"};
-static const char *const PAGE_LBL[40] = {
+static const char *const PAGE_LBL[TP_MACH] = {
     "", "", "", "", "", "", "", "",
     "TUN", "FIN", "BR", "SMP", "STA", "END", "LOP", "LEV",
     "ATK", "DEC", "SUS", "REL", "FRQ", "RES", "TYP", "ENV",
     "ATK", "HLD", "DEC", "OVR", "DEL", "REV", "PAN", "VOL",
-    "SPD", "MUL", "FAD", "DST", "WAV", "SPH", "MOD", "DEP"};
+    "SM2", "TU2", "ST2", "LV2", "SRR", "BWH", "BWL", "BWP",
+    "SPD", "MUL", "FAD", "DST", "WAV", "SPH", "MOD", "DEP",
+    "SPD", "MUL", "FAD", "DST", "WAV", "SPH", "MOD", "DEP", "TRK"};
+static const char *const BWPOS[2] = {"PRE", "POST"};
+static const char *const VOICES[2] = {"CLASSIC", "SPLIT"};
 
 const std::vector<int> &machinesFor(int track)
 {
@@ -178,7 +182,7 @@ const std::vector<ParamDef> &params()
                        const char *const *ch = nullptr) {
             std::snprintf(id, sizeof id, "%s_%s", s, sid);
             std::snprintf(name, sizeof name, "%s %s", s, pname);
-            v.push_back(mk(id, name, tp < 40 ? PAGE_LBL[tp] : sid, d, k, steps, ch, t, tp));
+            v.push_back(mk(id, name, tp < TP_MACH ? PAGE_LBL[tp] : sid, d, k, steps, ch, t, tp));
         };
         add(TP_S_TUN, "stun", "Sample Tune", 0.5f, K_TUNE);
         add(TP_S_FIN, "sfin", "Sample Fine", 0.5f, K_FINE);
@@ -204,6 +208,14 @@ const std::vector<ParamDef> &params()
         add(TP_A_REV, "arev", "Reverb Send", 0.0f, K_U);
         add(TP_A_PAN, "apan", "Pan", 0.5f, K_PAN);
         add(TP_A_VOL, "avol", "Volume", 0.8f, K_U);
+        add(TP_X_SMP, "x_smp", "Sample 2 Slot", 0.0f, K_SMP, 128);
+        add(TP_X_TUN, "x_tun", "Sample 2 Tune", 0.5f, K_TUNE);
+        add(TP_X_STA, "x_sta", "Sample 2 Start", 0.0f, K_U);
+        add(TP_X_LEV, "x_lev", "Sample 2 Level", 0.75f, K_U);
+        add(TP_X_SRR, "x_srr", "Sample Rate Reduction", 0.0f, K_U);
+        add(TP_X_BWH, "x_bwh", "Base-Width HP", 0.0f, K_FREQ);
+        add(TP_X_BWL, "x_bwl", "Base-Width LP", 1.0f, K_FREQ);
+        add(TP_X_BWP, "x_bwp", "Base-Width Position", 1.0f, K_CHOICE, 2, BWPOS);
         add(TP_L_SPD, "lspd", "LFO Speed", 0.75f, K_LSPD);
         add(TP_L_MUL, "lmul", "LFO Multiplier", choiceValue(2, 24), K_LMUL, 24, LMUL);
         add(TP_L_FAD, "lfad", "LFO Fade", 0.5f, K_BI);
@@ -212,6 +224,15 @@ const std::vector<ParamDef> &params()
         add(TP_L_SPH, "lsph", "LFO Start Phase", 0.0f, K_U);
         add(TP_L_MOD, "lmod", "LFO Trig Mode", 0.0f, K_CHOICE, NLMODE, LMODE_NAME);
         add(TP_L_DEP, "ldep", "LFO Depth", 0.5f, K_BI);
+        add(TP_M_SPD, "mspd", "LFO2 Speed", 0.6f, K_LSPD);
+        add(TP_M_MUL, "mmul", "LFO2 Multiplier", choiceValue(2, 24), K_LMUL, 24, LMUL);
+        add(TP_M_FAD, "mfad", "LFO2 Fade", 0.5f, K_BI);
+        add(TP_M_DST, "mdst", "LFO2 Destination", 0.0f, K_LDST, NLFO2DST + 1);
+        add(TP_M_WAV, "mwav", "LFO2 Waveform", 0.0f, K_CHOICE, NWAV, WAV_NAME);
+        add(TP_M_SPH, "msph", "LFO2 Start Phase", 0.0f, K_U);
+        add(TP_M_MOD, "mmod", "LFO2 Trig Mode", 0.0f, K_CHOICE, NLMODE, LMODE_NAME);
+        add(TP_M_DEP, "mdep", "LFO2 Depth", 0.5f, K_BI);
+        add(TP_M_TRK, "mtrk", "LFO2 Target Track", 0.0f, K_TRK, NTR + 1);
         add(TP_MACH, "mach", "Machine", choiceValue(mi, (int)ml.size()), K_MACH, (int)ml.size());
         add(TP_T_NOTE, "note", "Trig Note", 0.5f, K_NOTE);
         add(TP_T_VEL, "vel", "Trig Velocity", 100.0f / 127.0f, K_U);
@@ -259,6 +280,7 @@ const std::vector<ParamDef> &params()
     g(G_SWING, "swing", "Swing", "SWG", 0.0f, K_SWING);
     g(G_TEMPO, "tempo", "Tempo", "BPM", (120.0f - 30.0f) / 270.0f, K_BPM);
     g(G_VOLUME, "volume", "Main Volume", "VOL", 0.8f, K_U);
+    g(G_VOICES, "voices", "Voice Mode", "VCE", 0.0f, K_CHOICE, 2, VOICES);
     return v;
 }
 
@@ -301,9 +323,10 @@ std::string paramText(int p, float v, int machine)
         if (i == 0) return "OFF";
         const int tp = i - 1;
         if (tp < 8) return machine >= 0 && MACH_KNOB[machine][tp][0] ? MACH_KNOB[machine][tp] : fmt("SRC%.0f", tp + 1);
-        static const char *const pg[4] = {"SRC", "SMP", "FLT", "AMP"};
+        static const char *const pg[6] = {"SRC", "SMP", "FLT", "AMP", "EXT", "LFO"};
         return std::string(pg[tp / 8]) + ":" + PAGE_LBL[tp];
     }
+    case K_TRK: { const int i = choiceIndex(v, d.steps); return i == 0 ? std::string("OWN") : std::string(TR_SHORT[i - 1]); }
     case K_FLDST: {
         const int i = choiceIndex(v, d.steps);
         return i == 0 ? std::string("OFF") : std::string(ps[(size_t)gidx(i - 1)].label);
