@@ -34,7 +34,7 @@ enum Machine {
     M_UT_NOISE, M_UT_IMPULSE, M_DISABLE,
     NMACH
 };
-extern const char *const MACH_NAME[NMACH];          /* "BD HARD" ... */
+extern const char *const MACH_NAME[NMACH];          /* "BD PUNCH" ... (our own names; the enum below keeps the order) */
 extern const char *const MACH_KNOB[NMACH][8];       /* the SRC page's eight knobs ("" = none) */
 extern const float MACH_DEF[NMACH][8];              /* their defaults (0..1) */
 /* the machines a track may run (the hardware's list), in the order the MACHINE knob steps through them */
@@ -100,7 +100,7 @@ const std::vector<ParamDef> &params();
 inline int numParams() { return (int)params().size(); }
 inline int pidx(int track, int tp) { return track * NTP + tp; }
 inline int gidx(int g) { return NTR * NTP + g; }
-/* the display's text: "BD HARD", "-12", "LP2", "120.0" ... (src: for the SRC knobs, the track's machine) */
+/* the display's text: "BD PUNCH", "-12", "LP2", "120.0" ... (src: for the SRC knobs, the track's machine) */
 std::string paramText(int p, float v, int machine = -1);
 /* a choice parameter's value from its index, and back */
 inline float choiceValue(int i, int steps) { return steps > 1 ? (float)i / (float)(steps - 1) : 0.0f; }

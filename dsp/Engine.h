@@ -9,7 +9,7 @@
  * and the reverb. Each unit has its own small tolerances and every hit is a little different, like real parts.
  * The FX track: a tempo-synced delay, a reverb, the distortion and the compressor on the main bus, its own LFO.
  *
- * The sequencer (the Elektron way): every track up to 64 steps with its own length and speed; trigs and trigless
+ * The sequencer: every track up to 64 steps with its own length and speed; trigs and trigless
  * locks; per trig its velocity, note, length, micro timing, retrigs, accent, a trig condition (probability, FILL,
  * PRE, NEI, 1ST, A:B and their opposites) and up to NLOCK parameter locks of the track's five pages. */
 #pragma once

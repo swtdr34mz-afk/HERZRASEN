@@ -1,6 +1,8 @@
 # Changes
 
 ## Unreleased
+- Own names for all 33 machines (e.g. BD PUNCH, SD CRACK, HH SIX); projects and kits load as before
+- Own key names: STEP, SYNTH, SAMPLE, FILTER (page keys), KEYS, SCENE, MACRO, QUICK, REPEAT, Macro Amount
 
 ## 1.0.0
 - HERZRASEN 1.0: a twelve-track drum computer and sampler in the spirit of the Elektron Analog Rytm MKII
