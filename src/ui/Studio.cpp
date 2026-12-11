@@ -54,7 +54,7 @@ void Studio::paint(juce::Graphics &g)
     }
     g.setColour(DIMT);
     g.setFont(font(12.0f, false));
-    g.drawText("click: trig  drag: velocity  right: accent  shift: lock  alt: mute", juce::Rectangle<float>(GRID_X + 300.0f, 22.0f, 520.0f, 30.0f),
+    g.drawText("click: trig  drag: velocity  right: hold for locks  ctrl: accent  shift: trigless  alt: mute", juce::Rectangle<float>(GRID_X + 300.0f, 22.0f, 520.0f, 30.0f),
                juce::Justification::centredRight);
     const uint32_t mutes = proc.mutes.load();
     const int sel = proc.selTrack.load();
@@ -102,14 +102,19 @@ void Studio::paint(juce::Graphics &g)
             for (const auto &l : st.lock) locks = locks || l.p != 255;
             if (in && locks) { g.setColour(juce::Colours::yellow.withAlpha(0.8f)); g.fillEllipse(r.getRight() - 9.0f, r.getY() + 3.0f, 5.0f, 5.0f); }
             if (s == now) { g.setColour(CY); g.drawRoundedRectangle(r, 3.0f, 2.0f); }
+            if (t == lockT && s == lockS) { g.setColour(juce::Colours::white); g.drawRoundedRectangle(r.expanded(1.5f), 4.0f, 2.2f); }
         }
         /* the strip: the machine's first two knobs, cutoff, resonance, decay, drive, level */
         for (int k = 0; k < 7; ++k) {
             auto r = knobR(t, k);
-            const float v = proc.value(knobParam(t, k));
-            g.setColour(LINE);
+            float v = proc.value(knobParam(t, k));
+            const bool held = t == lockT && lockS >= 0;
+            const int tp = hz::params()[(size_t)knobParam(t, k)].tp;
+            const bool locked = held && p.t[t].s[lockS].hasLock(tp);
+            if (locked) v = p.t[t].s[lockS].lockOr(tp, v);
+            g.setColour(held ? juce::Colour(0xff2c2f3a) : LINE);
             g.fillRoundedRectangle(r, 3.0f);
-            g.setColour(CY.withAlpha(0.55f));
+            g.setColour(locked ? juce::Colours::yellow.withAlpha(0.6f) : CY.withAlpha(0.55f));
             g.fillRoundedRectangle(r.withWidth(r.getWidth() * v), 3.0f);
             g.setColour(TXT);
             g.setFont(font(11.5f, true));
@@ -208,16 +213,31 @@ void Studio::mouseDown(const juce::MouseEvent &e)
     }
     case H_MUTATE: proc.mutateTrack(t, e.mods.isShiftDown() ? 1.0f : 0.5f); break;
     case H_MORPH: proc.morph.store(juce::jlimit(0.0f, 1.0f, (e.position.x - MORPH.getX()) / MORPH.getWidth())); break;
-    case H_KNOB:
+    case H_KNOB: {
         dragStart = e.position.x;
-        dragVal = proc.value(knobParam(t, drag.idx));
-        if (e.getNumberOfClicks() > 1) proc.setValue(knobParam(t, drag.idx), hz::params()[(size_t)knobParam(t, drag.idx)].def);
+        const int pi = knobParam(t, drag.idx), tp = hz::params()[(size_t)pi].tp;
+        dragVal = proc.value(pi);
+        if (t == lockT && lockS >= 0) {   /* a held step: its lock (double click: the lock goes) */
+            const int s = lockS;
+            dragVal = proc.current().t[t].s[s].lockOr(tp, dragVal);
+            if (e.getNumberOfClicks() > 1) { proc.editCurrent([&](Pattern &p) { p.t[t].s[s].clearLock(tp); }); drag = {}; }
+        } else if (e.getNumberOfClicks() > 1) proc.setValue(pi, hz::params()[(size_t)pi].def);
         break;
+    }
     case H_STEP: {
         const int s = page * 16 + drag.idx;
+        if (e.mods.isPopupMenu()) {   /* hold the step (again: let go): the strip's knobs now write its locks */
+            const bool same = lockT == t && lockS == s;
+            lockT = same ? -1 : t;
+            lockS = same ? -1 : s;
+            drag = {};
+            repaint();
+            return;
+        }
         proc.editCurrent([&](Pattern &p) {
             Step &st = p.t[t].s[s];
-            if (e.mods.isPopupMenu()) { if (st.type == TRIG_NONE) st.type = TRIG_NOTE; st.accent = !st.accent; }
+            if (e.mods.isPopupMenu()) return;
+            if (e.mods.isCommandDown()) { if (st.type == TRIG_NONE) st.type = TRIG_NOTE; st.accent = !st.accent; }
             else if (e.mods.isAltDown()) st.mute = !st.mute;
             else if (e.mods.isShiftDown()) st.type = st.type == TRIG_LOCK ? TRIG_NONE : TRIG_LOCK;
             else if (st.type == TRIG_NOTE) st.clear();
@@ -238,7 +258,11 @@ void Studio::mouseDrag(const juce::MouseEvent &e)
     if (drag.what == H_MORPH) proc.morph.store(juce::jlimit(0.0f, 1.0f, (e.position.x - MORPH.getX()) / MORPH.getWidth()));
     else if (drag.what == H_KNOB) {
         const float fine = e.mods.isAltDown() ? 0.2f : 1.0f;
-        proc.setValue(knobParam(t, drag.idx), juce::jlimit(0.0f, 1.0f, dragVal + (e.position.x - dragStart) / KNOB_W * fine));
+        const float nv = juce::jlimit(0.0f, 1.0f, dragVal + (e.position.x - dragStart) / KNOB_W * fine);
+        if (t == lockT && lockS >= 0) {
+            const int s = lockS, tp = hz::params()[(size_t)knobParam(t, drag.idx)].tp;
+            proc.editCurrent([&](Pattern &p) { Step &st = p.t[t].s[s]; if (st.type == TRIG_NONE) st.type = TRIG_LOCK; st.setLock(tp, nv); });
+        } else proc.setValue(knobParam(t, drag.idx), nv);
     } else if (drag.what == H_STEP && std::fabs(e.position.y - dragStart) > 3.0f) {
         const int s = page * 16 + drag.idx;
         const int v = juce::jlimit(1, 127, (int)std::lround(dragVal + (dragStart - e.position.y) * 1.5f));
