@@ -144,6 +144,26 @@ void glowPath(juce::Graphics &g, const juce::Path &p, juce::Colour c, float amou
     g.setColour(c.interpolatedWith(juce::Colours::white, 0.35f * amount).withAlpha(0.35f + 0.65f * amount));
     g.strokePath(p, juce::PathStrokeType(width, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
 }
+float hashF(int x, int y, uint32_t s)
+{
+    uint32_t h = (uint32_t)x * 374761393u + (uint32_t)y * 668265263u + s * 2246822519u;
+    h = (h ^ (h >> 13)) * 1274126177u;
+    return (float)((h ^ (h >> 16)) & 0xffffff) / 16777216.0f;
+}
+float vnoiseF(float x, float y, uint32_t s)
+{
+    const int xi = (int)std::floor(x), yi = (int)std::floor(y);
+    const float fx = x - (float)xi, fy = y - (float)yi, ux = fx * fx * (3 - 2 * fx), uy = fy * fy * (3 - 2 * fy);
+    const float a = hashF(xi, yi, s), b = hashF(xi + 1, yi, s), c = hashF(xi, yi + 1, s), d = hashF(xi + 1, yi + 1, s);
+    return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
+}
+/* no part sits exactly like another in its hole: a hair turned, a hair off its place */
+juce::AffineTransform seat(uint32_t seed, juce::Point<float> c, bool turn = true)
+{
+    const float a = turn ? (hashF((int)seed, 1, 91u) - 0.5f) * 0.016f : 0.0f;
+    const float dx = (hashF((int)seed, 2, 91u) - 0.5f) * 1.0f, dy = (hashF((int)seed, 3, 91u) - 0.5f) * 1.0f;
+    return juce::AffineTransform::rotation(a, c.x, c.y).translated(dx, dy);
+}
 } // namespace
 
 /* ========================================================================================== Knob === */
@@ -189,6 +209,7 @@ struct Panel::Knob : juce::Component
         }
         const float m = shadowMargin(d);
         auto c = getLocalBounds().toFloat().getCentre();
+        g.addTransform(seat(seed, c, false));
         g.drawImage(cache, juce::Rectangle<float>(0, 0, d + 2 * m, d + 2 * m).withCentre(c));
         /* the white dot on its cap */
         const float r = d * 0.36f;
@@ -261,6 +282,7 @@ struct Panel::Encoder : juce::Component
             cacheScale = sc;
         }
         const float m = shadowMargin(d);
+        g.addTransform(seat(seed, getLocalBounds().toFloat().getCentre(), false));
         g.drawImage(cache, juce::Rectangle<float>(0, 0, d + 2 * m, d + 2 * m).withCentre(getLocalBounds().toFloat().getCentre()));
     }
     bool hitTest(int x, int y) override { return getLocalBounds().toFloat().getCentre().getDistanceFrom({(float)x, (float)y}) < d * 0.6f; }
@@ -329,6 +351,7 @@ struct Panel::Key : juce::Component
             cacheScale = sc;
         }
         auto ctr = getLocalBounds().toFloat().getCentre().translated(0.0f, down ? 0.7f : 0.0f);
+        g.addTransform(seat(seed, ctr));
         g.drawImage(cache, juce::Rectangle<float>((float)cache.getWidth() / cacheScale, (float)cache.getHeight() / cacheScale).withCentre(ctr));
         const float on = litNow;
         if (icon == 0) {
@@ -426,6 +449,7 @@ struct Panel::Pad : juce::Component
             img[state] = dfui::renderLitPad(L::PAD - 12.0f, L::PAD - 12.0f, seed, sc, CYAN, glow);
             imgScale[state] = sc;
         }
+        g.addTransform(seat(seed, getLocalBounds().toFloat().getCentre()));
         g.drawImage(img[state], getLocalBounds().toFloat().withSizeKeepingCentre((float)img[state].getWidth() / imgScale[state],
                                                                                   (float)img[state].getHeight() / imgScale[state]));
     }
@@ -478,6 +502,7 @@ struct Panel::StepKey : juce::Component
             cacheLit = l;
         }
         const auto ctr = getLocalBounds().toFloat().getCentre();
+        g.addTransform(seat(seed, ctr));
         g.drawImage(cache, juce::Rectangle<float>((float)cache.getWidth() / cacheScale, (float)cache.getHeight() / cacheScale).withCentre(ctr));
         const auto box = juce::Rectangle<float>(w, h).withCentre(ctr);
         /* the number with its bar under it, glowing through the rubber */
@@ -532,6 +557,53 @@ struct Panel::StepKey : juce::Component
 /* ======================================================================================= Display === */
 /* the OLED: 128 x 64 pixels, pale blue, behind glass. Its header (the pattern, the tempo), the page's eight values
  * (a locked one inverted), its footer (the track, the machine, what was touched) */
+/* the face: black plastic with a very fine matte grain (tiny bumps, each lit by the lamp at the top left), the lamp
+   as a broad soft brightening; round it the case: the face's rounded edge catching the light at the top and left,
+   falling off at the bottom and right, its side going down into the dark */
+constexpr float CASE = 11.0f;   /* the case's edge round the face, in panel units */
+juce::Image plasticFace(float sc)
+{
+    const int PW = juce::jmax(1, (int)std::lround(Panel::W * sc)), PH = juce::jmax(1, (int)std::lround(Panel::H * sc));
+    juce::Image img(juce::Image::ARGB, PW, PH, false);
+    juce::Image::BitmapData bd(img, juce::Image::BitmapData::writeOnly);
+    const float base = 22.0f;                 /* the plastic's black (0..255) */
+    const float grain = 0.55f;                /* the bumps' size, in panel units */
+    const float lx = -0.55f, ly = -0.62f;     /* the lamp's direction in the panel plane (upper left) */
+    for (int y = 0; y < PH; ++y) {
+        auto *row = bd.getLinePointer(y);
+        const float uy = (float)y / sc;
+        for (int x = 0; x < PW; ++x) {
+            const float ux = (float)x / sc;
+            /* the grain: the slope of a fine bump field, lit from the lamp's side */
+            const float gx = ux / grain, gy = uy / grain;
+            const float hC = vnoiseF(gx, gy, 7u), hX = vnoiseF(gx + 0.35f, gy, 7u), hY = vnoiseF(gx, gy + 0.35f, 7u);
+            const float shade = ((hX - hC) * lx + (hY - hC) * ly) * 17.0f;
+            const float speck = (hashF(x, y, 3u) - 0.5f) * 2.4f;                       /* the pigment */
+            const float mottle = (vnoiseF(ux / 90.0f, uy / 90.0f, 11u) - 0.5f) * 2.0f;  /* the coat thicker, thinner */
+            /* the lamp above the top left: a broad soft brightening */
+            const float fx = (ux / (float)Panel::W - 0.14f) / 0.6f, fy = (uy / (float)Panel::H + 0.2f) / 0.95f;
+            const float lamp = 15.0f * std::exp(-(fx * fx + fy * fy)) + 7.0f * std::exp(-(fx * fx * 4.0f + fy * fy * 2.5f));
+            float v = base + shade + speck + mottle + lamp;
+            /* the case: the face's rounded edge and its side going down */
+            const float dl = ux, dr = (float)Panel::W - ux, dt = uy, db = (float)Panel::H - uy;
+            const float de = juce::jmin(juce::jmin(dl, dr), juce::jmin(dt, db));
+            if (de < CASE) {
+                const float t = de / CASE;   /* 0 the outer edge .. 1 the face */
+                if (t < 0.45f) v = 6.0f + 10.0f * (t / 0.45f);                        /* the side, going down */
+                else {                                                                 /* the rounded edge */
+                    const float k = (t - 0.45f) / 0.55f, bend = std::sin(k * 3.14159f);
+                    const bool lit = (de == dl || de == dt);
+                    v = v * (0.75f + 0.25f * k) + bend * (lit ? 34.0f : -10.0f) * (de == dt ? 1.0f : 0.8f);
+                }
+            }
+            const auto c = (juce::uint8)juce::jlimit(0, 255, (int)std::lround(v));
+            const auto cb = (juce::uint8)juce::jlimit(0, 255, (int)std::lround(v * 1.06f + 0.6f));
+            reinterpret_cast<juce::PixelARGB *>(row + x * bd.pixelStride)->setARGB(255, c, c, cb);
+        }
+    }
+    return img;
+}
+
 /* the screen's glass, one sheet over the whole window (the frame's print and the display behind it): the lamp's soft
    wide reflection from the top left, a little brighter at the top, the bezel's shadow at the bottom, a smear, dust on
    it. In panel units, so the display's part and the frame's part are one surface. */
@@ -1453,7 +1525,25 @@ juce::Image Panel::makeBackground(float sc)
 {
     /* the face: a black powder coat (BA-55's and F1VE's finish), the desk lamp above the top left as a broad soft
        brightening in the matte coat */
-    juce::Image img = fb_art::powderFace(W, H, sc, juce::Colour(0xff161719), 0.16f, -0.22f).convertedToFormat(juce::Image::ARGB);
+    juce::Image img = plasticFace(sc);
+    {   /* every part sits in the plastic: a soft shadow round its foot, thrown toward the bottom right */
+        juce::Graphics sg(img);
+        sg.addTransform(juce::AffineTransform::scale(sc));
+        auto foot = [&](juce::Rectangle<float> r, float rad) {
+            for (int k = 0; k < 6; ++k) {
+                sg.setColour(juce::Colour(0x0e000000));
+                sg.fillRoundedRectangle(r.translated(2.5f + 0.5f * (float)k, 3.5f + 0.6f * (float)k).expanded(1.0f + 1.4f * (float)k), rad + (float)k);
+            }
+        };
+        for (auto *c : getChildren()) {
+            const auto ctr = c->getBounds().toFloat().getCentre();
+            if (auto *k = dynamic_cast<Key *>(c)) foot(juce::Rectangle<float>(k->w, k->h).withCentre(ctr), 5.0f);
+            else if (auto *sk = dynamic_cast<StepKey *>(c)) foot(juce::Rectangle<float>(sk->w, sk->h).withCentre(ctr), 6.0f);
+            else if (dynamic_cast<Pad *>(c)) foot(juce::Rectangle<float>(L::PAD - 12.0f, L::PAD - 12.0f).withCentre(ctr), 6.0f);
+            else if (auto *e = dynamic_cast<Encoder *>(c)) foot(juce::Rectangle<float>(e->d, e->d).withCentre(ctr), e->d * 0.5f);
+            else if (auto *kn = dynamic_cast<Knob *>(c)) foot(juce::Rectangle<float>(kn->d, kn->d).withCentre(ctr), kn->d * 0.5f);
+        }
+    }
     dfui::addFingerprints(img, sc, {{1250, 560}, {300, 720}, {980, 700}, {1440, 300}, {600, 420}, {160, 820}}, 2021u);
     juce::Graphics g(img);
     g.addTransform(juce::AffineTransform::scale(sc));
@@ -1595,7 +1685,7 @@ juce::Image Panel::makeBackground(float sc)
             const juce::Point<float> q(14.0f + dr.nextFloat() * ((float)W - 28.0f), 14.0f + dr.nextFloat() * ((float)H - 28.0f));
             if (dr.nextFloat() > 0.45f + 0.55f * q.y / (float)H || !clear(q)) continue;
             const float sz = 0.7f + dr.nextFloat() * (dr.nextFloat() < 0.1f ? 1.8f : 0.8f);
-            g.setColour(juce::Colour::fromFloatRGBA(0.82f, 0.80f, 0.76f, 0.18f + 0.34f * dr.nextFloat()));
+            g.setColour(juce::Colour::fromFloatRGBA(0.70f, 0.69f, 0.66f, 0.10f + 0.26f * dr.nextFloat()));
             g.fillEllipse(q.x, q.y, sz, sz * (0.65f + 0.35f * dr.nextFloat()));
         }
         for (int i = 0; i < 26; ++i) {   /* fibres */
@@ -1611,6 +1701,13 @@ juce::Image Panel::makeBackground(float sc)
         }
     }
     dfui::drawScratches(g, juce::Rectangle<float>(40, 300, 1500, 560), 5, 31u, false);
+    /* the case's screws in the corners, each turned its own way */
+    for (int i = 0; i < 4; ++i) {
+        const float x = i & 1 ? (float)W - 26.0f : 26.0f, y = i & 2 ? (float)H - 26.0f : 26.0f;
+        g.setColour(juce::Colour(0x50000000));
+        g.fillEllipse(x - 7.0f, y - 5.5f, 17.0f, 17.0f);
+        fb_art::screw(g, {x, y}, 8.0f, 300u + (juce::uint32)i * 17u, true);
+    }
     return img;
 }
 

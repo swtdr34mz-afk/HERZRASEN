@@ -143,7 +143,7 @@ inline float smooth(float a, float b, float x)
 }
 const V3 L = norm3({-0.55f, -0.75f, 0.95f});          /* the key light, from the upper left */
 const V3 H = norm3({L.x, L.y, L.z + 1.0f});           /* (halfway to the eye, straight above) */
-const V3 LAMP = norm3({0.62f, -0.5f, 0.75f});         /* the lamp, upper right */
+const V3 LAMP = norm3({-0.62f, -0.5f, 0.75f});        /* the lamp, upper left (with the key light: one light) */
 const V3 HL = norm3({LAMP.x, LAMP.y, LAMP.z + 1.0f});
 
 inline uint32_t hash(int x, int y, uint32_t s)
@@ -866,7 +866,7 @@ juce::Image renderRectButton(float w, float h, uint32_t seed, float sc, juce::Co
                     if (dd > 0.0f) {
                         /* the gap round it in the panel (dark), its shadow, its light leaking out when lit */
                         float gap = dd < 0.9f ? 0.55f : 0.0f;
-                        sh += clamp01(juce::jmax(gap, boxShadow(px, py, hw, hh, rad, 0.9f, 1.4f, 3.5f, 0.45f)));
+                        sh += clamp01(juce::jmax(gap, boxShadow(px, py, hw, hh, rad, 2.2f, 3.0f, 5.0f, 0.55f)));
                         if (litAmount > 0.0f)
                             glow += litAmount * 0.45f * std::exp(-dd * 0.5f);
                         continue;
@@ -1399,7 +1399,7 @@ juce::Image renderLitPad(float w, float h, uint32_t seed, float sc, juce::Colour
                     const float d = boxDist(px, py, hw, hh, padR);
                     if (d > 0.0f) {
                         /* the gap around it: dark, the pad's light spilling a little into it */
-                        const float sh = boxShadow(px, py, hw, hh, padR, 1.0f, 2.5f, 3.5f, 0.55f);
+                        const float sh = boxShadow(px, py, hw, hh, padR, 2.4f, 3.4f, 5.0f, 0.6f);
                         const float spill = glow * 0.45f * std::exp(-d * 0.9f);
                         r += cr * spill; g += cg * spill; b += cb * spill;
                         a += juce::jmax(sh, spill);
