@@ -1,9 +1,9 @@
 # HANDOFF - HERZRASEN (in the spirit of the Analog Rytm MKII)
 
-## Stand (11.12.2026)
-- PR #1 "HERZRASEN 1.0" (Branch `etappe-1-engine` -> `main`), Label `hold`: geht raus, sobald Tom "raus" sagt (Label entfernen -> automerge -> auto-release 1.0.0 dank `[major]`).
-- Default-Branch des Repos steht noch auf `etappe-1-engine` (Proxy darf Einstellungen nicht ändern): Tom stellt in GitHub Settings > Default branch auf `main` um.
-- Homepage: Branch `herzrasen` im Repo swtdr34mz-afk.github.io (Karte, Manual, Manual-Übersicht). Nach dem Release nach main mergen.
+## Stand (12.12.2026)
+- **1.0.0 ist draußen** (alle Plattformen), Homepage-Karte + Manual live (Homepage-PR #107), Discord-Post im vst-Kanal gesendet. Default-Branch = `main`.
+- Panne: zuerst ging v0.0.0 raus (Platzhalter-VERSION). Fix: PR #2 (auto-release überspringt 0.0.0). **Release v0.0.0 muss Tom im GitHub-UI löschen** (Proxy darf das nicht). Denselben Workflow-Fix in andere neue Repos (HOLYMOLY, SAUNA, DOPPELKOPF, BA-55-VST, DROHNE …) per Freitags-Sammelupdate.
+- Letzter Fix vor 1.0: LFO-2-Ziel-Text las über eine Tabelle hinaus (pluginval-Absturz), Test in engine_tests.
 - Engine: 12 Spuren / 8 Stimmen (SPLIT 12), 33 Machines, Sample-Ebene + 2. Sample, Slicing, SRR, Base-Width-Filter, 2 LFOs (LFO 2 auch auf andere Spuren), FX-Spur, Gehörschutz, keine Rechenlast im Leerlauf (12 s nach dem letzten Ton ruhen auch die FX).
 - Sequencer: 64 Steps, Länge/Tempo pro Spur, P-Locks, trigless Locks, Bedingungen inkl. FIL% / >=N / <N, Retrigs, Micro-Timing, Euklid, 128 Patterns, Chains, Sound-Pool + Sound-Locks.
 - Panel (src/ui/Panel.cpp): Rytm-Layout, Cyan-Pads (renderLitPad), lila Steps, Pixel-OLED (128x64, gecacht), Encoder A-H mit Seiten, gehaltener Step per Rechtsklick/Langdruck, FUNC rastet ein (oder Shift), Scenes/Perf, Control All (Ctrl/Cmd beim Drehen), Kit speichern/neu laden.
@@ -18,5 +18,4 @@
 - Section Zoom: keine Sektionen (Panel ist ein Instrument); ggf. später.
 
 ## Nächster Schritt
-- 11.12. spät: Homepage-Branch herzrasen hat das neue Manual + neue Bilder (d4328c2). Tom stellt Default-Branch auf main, dann hold weg -> Release 1.0.0, danach Homepage-Branch mergen.
-Tom testet den Windows-Build aus PR #1, sagt "raus" -> Label hold entfernen, Homepage-Branch mergen.
+- Update 1.1 (offene Punkte oben), wie immer per PR mit Notizen unter ## Unreleased.
