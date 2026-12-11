@@ -904,16 +904,27 @@ void Panel::build()
     };
     auto *daw = key(227.0f, 130.0f, 48.0f, 36.0f, "DAW");
     daw->lit = [this] { return proc.dawMode.load() ? 1.0f : 0.0f; };
-    daw->onDown = [this](const juce::ModifierKeys &) {
+    daw->onDown = [this](const juce::ModifierKeys &m) {
+        if (func(m)) {   /* FUNC + DAW: DIRECT - patterns change at once (DIRECT JUMP) or at the end (SEQUENTIAL) */
+            funcLatch = false;
+            proc.changeMode.store(proc.changeMode.load() == 2 ? 0 : 2);
+            message(proc.changeMode.load() == 2 ? "DIRECT JUMP" : "SEQUENTIAL", "PATTERN CHANGE");
+            return;
+        }
         proc.dawMode.store(!proc.dawMode.load());
         message(proc.dawMode.load() ? "DAW MODE" : "DAWLESS MODE", proc.dawMode.load() ? "MIDI NOTES PLAY THE PADS" : "THE SEQUENCER PLAYS");
     };
     auto *qper = key(378.0f, 130.0f, 56.0f, 36.0f, "QPER");
     qper->colour = PLAY_GREEN;
     qper->lit = [this] { return padMode == PM_PERF ? 1.0f : 0.0f; };
-    qper->onDown = [this](const juce::ModifierKeys &) { padMode = padMode == PM_PERF ? PM_PLAY : PM_PERF; };
+    qper->onDown = [this](const juce::ModifierKeys &m) {
+        if (func(m)) { funcLatch = false; padMode = padMode == PM_MUTE ? PM_PLAY : PM_MUTE; message(padMode == PM_MUTE ? "MUTE MODE" : "PLAY MODE"); return; }   /* FUNC: MUTE */
+        padMode = padMode == PM_PERF ? PM_PLAY : PM_PERF;
+    };
     auto *gear = key(108.0f, 219.0f, 44.0f, 36.0f, "", 7);
-    gear->onDown = [this](const juce::ModifierKeys &) { setPage(page == P_SETUP ? P_SETUP2 : page == P_SETUP2 ? P_SRC : P_SETUP); };
+    gear->onDown = [this](const juce::ModifierKeys &m) {
+        if (func(m)) { funcLatch = false; proc.storeKit(); message("PROJECT SAVED", "WITH YOUR DAW SESSION / PRESET"); return; }   /* FUNC: SAVE PROJECT */
+        setPage(page == P_SETUP ? P_SETUP2 : page == P_SETUP2 ? P_SRC : P_SETUP); };
     const char *const MODE[5] = {"PLAY", "MUTE", "CHRO", "SCNE", "PERF"};
     const float MODE_X[5] = {227.0f, 303.0f, 377.0f, 451.0f, 526.0f};
     for (int i = 0; i < 5; ++i) {
@@ -928,7 +939,11 @@ void Panel::build()
     }
     auto *fxk = key(602.0f, 219.0f, 52.0f, 36.0f, "FX");
     fxk->lit = [this] { return fxTrack ? 1.0f : 0.0f; };
-    fxk->onDown = [this](const juce::ModifierKeys &) { fxTrack = !fxTrack; setPage(fxTrack ? P_DLY : P_SRC); };
+    fxk->onDown = [this](const juce::ModifierKeys &m) {
+        if (func(m)) { funcLatch = false; setPage(P_SETUP); return; }   /* FUNC + FX: SETUP */
+        fxTrack = !fxTrack;
+        setPage(fxTrack ? P_DLY : P_SRC);
+    };
     auto *tap = key(677.0f, 219.0f, 52.0f, 36.0f, "", 6);
     tap->onDown = [this](const juce::ModifierKeys &) {
         const auto now = juce::Time::getMillisecondCounter();
@@ -949,7 +964,10 @@ void Panel::build()
     fn->onDown = [this](const juce::ModifierKeys &) { funcLatch = !funcLatch; };
     auto *trk = key(108.0f, 525.0f, 56.0f, 38.0f, "TRK");
     trk->lit = [this] { return trkLatch ? 1.0f : 0.0f; };
-    trk->onDown = [this](const juce::ModifierKeys &) { trkLatch = !trkLatch; };
+    trk->onDown = [this](const juce::ModifierKeys &m) {
+        if (func(m)) { funcLatch = false; proc.storeKit(); message("KIT SAVED", "RELOAD: FUNC + NO"); return; }   /* FUNC + TRK: SAVE KIT */
+        trkLatch = !trkLatch;
+    };
     auto *rt = key(108.0f, 668.0f, 56.0f, 38.0f, "RTRG");
     rt->lit = [this] { return rtrg ? 1.0f : 0.0f; };
     rt->onDown = [this](const juce::ModifierKeys &m) {
@@ -964,7 +982,8 @@ void Panel::build()
     /* YES / NO, the arrows */
     auto *yes = key(828.0f, 392.0f, 46.0f, 36.0f, "YES");
     yesK = yes;
-    yes->onDown = [this](const juce::ModifierKeys &) {
+    yes->onDown = [this](const juce::ModifierKeys &m) {
+        if (func(m)) { funcLatch = false; proc.storeKit(); message("KIT SAVED", "RELOAD: FUNC + NO"); return; }   /* FUNC + YES: SAVE */
         if (heldStep >= 0) {
             const int s = proc.saveStepAsSound(sel(), heldStep);
             if (s >= 0) message("STEP SAVED AS SOUND", "POOL SLOT " + juce::String(s + 1));
@@ -1071,7 +1090,11 @@ void Panel::build()
     fill->onUp = [this] { if (!funcLatch) proc.fillHeld.store(false); };
     auto *fxR = key(1491.0f, 492.0f, 52.0f, 36.0f, "FX");
     fxR->lit = [this] { return fxTrack ? 1.0f : 0.0f; };
-    fxR->onDown = [this](const juce::ModifierKeys &) { fxTrack = !fxTrack; setPage(fxTrack ? P_DLY : P_SRC); };
+    fxR->onDown = [this](const juce::ModifierKeys &m) {
+        if (func(m)) { funcLatch = false; message("MIDI: GM DRUM NOTES", "CHROMATIC FROM 60, CC 16-23 = A-H"); return; }   /* FUNC: MIDI CONFIG */
+        fxTrack = !fxTrack;
+        setPage(fxTrack ? P_DLY : P_SRC);
+    };
     auto *pg = key(1491.0f, 803.0f, 58.0f, 40.0f, "PAGE");
     pg->onDown = [this](const juce::ModifierKeys &m) {
         const int pages = juce::jmax(1, (trackLength() + 15) / 16);
@@ -1120,13 +1143,20 @@ void Panel::pageKey(int i, const juce::ModifierKeys &m)
         setPage(fx[i]);
         return;
     }
+    /* FUNC: what is printed under the key - EUCLID (on a held step TRIG 2), DELAY, REVERB, DIST, COMP, LFO 2;
+       the same key again: its second page (TRIG 2, SMPL 2, FLTR 2, LFO 2) */
+    if (f) {
+        static const Page fn[6] = {P_EUCLID, P_DLY, P_REV, P_DIS, P_CMP, P_LFO2};
+        setPage(i == 0 && heldStep >= 0 ? P_TRIG2 : fn[i]);
+        return;
+    }
     switch (i) {
-    case 0: setPage(f ? (heldStep >= 0 ? P_TRIG2 : P_EUCLID) : P_TRIG); break;
+    case 0: setPage(page == P_TRIG && heldStep >= 0 ? P_TRIG2 : P_TRIG); break;
     case 1: setPage(P_SRC); break;
-    case 2: setPage(f ? P_SMPL2 : P_SMPL); break;
-    case 3: setPage(f ? P_FLTR2 : P_FLTR); break;
-    case 4: setPage(f ? P_CMP : P_AMP); break;
-    default: setPage(f ? P_LFO2 : P_LFO); break;
+    case 2: setPage(page == P_SMPL ? P_SMPL2 : P_SMPL); break;
+    case 3: setPage(page == P_FLTR ? P_FLTR2 : P_FLTR); break;
+    case 4: setPage(P_AMP); break;
+    default: setPage(page == P_LFO ? P_LFO2 : P_LFO); break;
     }
 }
 
@@ -1829,7 +1859,7 @@ juce::Image Panel::makeBackground(float sc)
     sub(g, "Setup", 602.0f, 257.0f);
     sub(g, "Tap Tempo", 677.0f, 257.0f);
     sub(g, "Save Kit", 108.0f, 563.0f);
-    sub(g, "Retrig Pads", 108.0f, 706.0f);
+    sub(g, "Metronome", 108.0f, 706.0f);
     sub(g, "Save", 828.0f, 428.0f);
     sub(g, "Reload", 828.0f, 502.0f);
     sub(g, "Retrig +", 963.0f, 428.0f);
