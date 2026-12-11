@@ -431,6 +431,18 @@ int main()
         const Out o = run(*e, SR, 0.2f);
         CHECK(o.peak < 1.0e-4f, "panic: still %.5f", o.peak);
     }
+    {   /* every value of every parameter has a text (the host asks for any of them; LFO 2's list once read past a table) */
+        const auto &ps = params();
+        bool ok = true;
+        for (int p = 0; p < (int)ps.size() && ok; ++p)
+            for (int m = -1; m < NMACH && ok; ++m)
+                for (int k = 0; k <= 400 && ok; ++k)
+                    ok = !paramText(p, k / 400.0f, m).empty() || ps[(size_t)p].kind == K_LDST;
+        CHECK(ok, "a parameter value without text");
+        int mdst = -1;
+        for (int p = 0; p < (int)ps.size(); ++p) if (ps[(size_t)p].steps == NLFO2DST + 1 && ps[(size_t)p].kind == K_LDST) mdst = p;
+        CHECK(mdst >= 0 && paramText(mdst, 1.0f).rfind("LFO:", 0) == 0, "LFO 2's last destination: %s", mdst >= 0 ? paramText(mdst, 1.0f).c_str() : "-");
+    }
     std::printf("%d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }

@@ -337,8 +337,10 @@ std::string paramText(int p, float v, int machine)
         if (i == 0) return "OFF";
         const int tp = i - 1;
         if (tp < 8) return machine >= 0 && MACH_KNOB[machine][tp][0] ? MACH_KNOB[machine][tp] : fmt("SRC%.0f", tp + 1);
-        static const char *const pg[6] = {"SRC", "SMP", "FLT", "AMP", "EXT", "EXT"};
-        return std::string(pg[tp / 8]) + ":" + PAGE_LBL[tp];
+        /* SRC, SMP, FLT, AMP (8 each), EXT, then LFO 1's knobs (only in LFO 2's list) */
+        static const char *const pg4[4] = {"SRC", "SMP", "FLT", "AMP"};
+        const char *pg = tp < TP_X_SMP ? pg4[tp / 8] : tp < TP_L_SPD ? "EXT" : "LFO";
+        return std::string(pg) + ":" + (tp < TP_MACH ? PAGE_LBL[tp] : "");
     }
     case K_TRK: { const int i = choiceIndex(v, d.steps); return i == 0 ? std::string("OWN") : std::string(TR_SHORT[i - 1]); }
     case K_FLDST: {
