@@ -1,0 +1,223 @@
+/* SPDX-License-Identifier: MPL-2.0
+ * Copyright (C) 2026 swtdr34mz (HERZRASEN) */
+#include "PluginEditor.h"
+#include "WindowSize.h"
+
+namespace hzui
+{
+namespace
+{
+const juce::Colour YELLOW(0xffd4e2ee), AMBER(0xff84ff40);
+}
+
+juce::Rectangle<float> Bar::box(int b) const
+{
+    static const float X[NB][2] = {{14, 40}, {60, 40}, {110, 430}, {552, 90}, {1486, 46}, {1540, 46}};
+    return {X[b][0], 7.0f, X[b][1], (float)H - 14.0f};
+}
+
+void Bar::timerCallback()
+{
+    int n = proc.getCurrentProgram();
+    auto t = juce::String(n + 1).paddedLeft('0', 2) + "  " + proc.getProgramName(n);
+    if (t != shown) {
+        shown = t;
+        repaint();
+    }
+}
+
+void Bar::paint(juce::Graphics &g)
+{
+    g.setGradientFill(juce::ColourGradient(juce::Colour(0xff24223a), 0, 0, juce::Colour(0xff121020), 0, (float)H, false));
+    g.fillAll();
+    g.setColour(juce::Colour(0xff080706));
+    g.fillRect(0.0f, (float)H - 2.0f, (float)getWidth(), 2.0f);
+    auto mouse = getMouseXYRelative().toFloat();
+    for (int b = 0; b < NB; ++b) {
+        auto r = box(b);
+        bool over = isMouseOver() && r.contains(mouse);
+        if (b == B_PRESET) {
+            /* the preset: an LED window; a click lists them all */
+            g.setColour(juce::Colour(0xff0b0806));
+            g.fillRoundedRectangle(r, 4.0f);
+            g.setColour(juce::Colour(over ? 0xff6a5a40 : 0xff3c3428));
+            g.drawRoundedRectangle(r.reduced(0.5f), 4.0f, 1.2f);
+            g.setColour(AMBER);
+            g.setFont(font(19.0f, true));
+            g.drawFittedText(shown, r.reduced(14, 0).toNearestInt(), juce::Justification::centredLeft, 1, 0.8f);
+            g.setColour(AMBER.darker(0.5f));
+            g.setFont(font(15.0f, true));
+            g.drawText(juce::String::fromUTF8("\xe2\x96\xbe"), r.removeFromRight(28.0f), juce::Justification::centred);
+            continue;
+        }
+        g.setGradientFill(juce::ColourGradient(juce::Colour(over ? 0xff4a4640 : 0xff3a3732), r.getX(), r.getY(),
+                                               juce::Colour(over ? 0xff34312c : 0xff272521), r.getX(), r.getBottom(), false));
+        g.fillRoundedRectangle(r, 5.0f);
+        g.setColour(juce::Colour(0x30ffffff));
+        g.drawHorizontalLine((int)r.getY() + 1, r.getX() + 4, r.getRight() - 4);
+        g.setColour(juce::Colour(0xff0c0b0a));
+        g.drawRoundedRectangle(r, 5.0f, 1.2f);
+        g.setColour(juce::Colour(0xffeae2d2));
+        g.setFont(font(17.0f, true));
+        juce::String t = b == B_PREV ? juce::String::fromUTF8("\xe2\x97\x80") : b == B_NEXT ? juce::String::fromUTF8("\xe2\x96\xb6")
+                         : b == B_SAVE ? "SAVE" : b == B_SMALLER ? "A-" : "A+";
+        g.drawFittedText(t, r.toNearestInt(), juce::Justification::centred, 1, 0.8f);
+    }
+    g.setColour(YELLOW);
+    g.setFont(font(15.0f, true));
+    g.drawText("PRESET", juce::Rectangle<float>(660, 0, 80, (float)H), juce::Justification::centredLeft);
+    g.drawText("SIZE", juce::Rectangle<float>(1410, 0, 66, (float)H), juce::Justification::centredRight);
+    g.setColour(juce::Colour(0xff8f8676));
+    g.setFont(font(13.0f, false));
+    g.drawText(juce::String::fromUTF8("right-click a step: lock it  \xc2\xb7  right-click an encoder: MIDI learn"), juce::Rectangle<float>(760, 0, 490, (float)H), juce::Justification::centredLeft);
+}
+
+void Bar::presetMenu()
+{
+    juce::PopupMenu m;
+    int cur = proc.getCurrentProgram();
+    const int nf = proc.numFactory();
+    m.addSectionHeader("FACTORY PRESETS");
+    for (int i = 0; i < nf; ++i)
+        m.addItem(1 + i, juce::String(i + 1).paddedLeft('0', 2) + "  " + proc.getProgramName(i), true, cur == i);
+    m.addSeparator();
+    m.addSectionHeader("YOUR PRESETS");
+    if (proc.numUser() == 0)
+        m.addItem(-1, "(none yet: SAVE makes one)", false);
+    for (int i = 0; i < proc.numUser(); ++i) {
+        int n = nf + i;
+        m.addItem(1 + n, juce::String(n + 1).paddedLeft('0', 2) + "  " + proc.userPresetName(i), true, cur == n);
+    }
+    m.addSeparator();
+    m.addItem(10000, "Open the presets folder");
+    m.addItem(10001, "Read the presets folder again");
+    m.addSeparator();
+    auto *so = proc.separateOuts();
+    m.addItem(10002, "Separate outs (routed channels leave the stereo mix)", true, so != nullptr && so->getValue() >= 0.5f);
+    m.addItem(10003, "DAW mode (the sequencer stays quiet, the DAW plays the notes)", true, proc.dawMode.load());
+    m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this).withTargetScreenArea(localAreaToGlobal(box(B_PRESET).toNearestInt())),
+                    [this](int r) {
+                        if (r == 10000) {
+                            auto f = HzProcessor::presetFolder();
+                            f.createDirectory();
+                            f.startAsProcess();
+                        } else if (r == 10001)
+                            proc.loadUserPresets();
+                        else if (r == 10002) {
+                            if (auto *p = proc.separateOuts())
+                                p->setValueNotifyingHost(p->getValue() >= 0.5f ? 0.0f : 1.0f);
+                        }
+                        else if (r == 10003)
+                            proc.dawMode = !proc.dawMode.load();
+                        else if (r >= 1)
+                            proc.setCurrentProgram(r - 1);
+                        timerCallback();
+                    });
+}
+
+void Bar::saveDialog()
+{
+    dialog = std::make_unique<juce::AlertWindow>("SAVE PRESET", "The kit and its pattern, as your own preset:", juce::MessageBoxIconType::NoIcon);
+    juce::String suggest = proc.getProgramName(proc.getCurrentProgram());
+    dialog->addTextEditor("name", suggest.startsWith("MY ") ? suggest : "MY " + suggest, "Name");
+    dialog->addButton("SAVE", 1, juce::KeyPress(juce::KeyPress::returnKey));
+    dialog->addButton("Cancel", 0, juce::KeyPress(juce::KeyPress::escapeKey));
+    dialog->enterModalState(true, juce::ModalCallbackFunction::create([this](int r) {
+        if (r == 1 && dialog) {
+            auto name = dialog->getTextEditorContents("name");
+            if (proc.savePreset(name) < 0)
+                juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon, "SAVE PRESET",
+                                                       "Could not write into " + HzProcessor::presetFolder().getFullPathName());
+        }
+        timerCallback();
+    }), false);
+}
+
+void Bar::mouseDown(const juce::MouseEvent &e)
+{
+    int b = -1;
+    for (int i = 0; i < NB; ++i)
+        if (box(i).contains(e.position))
+            b = i;
+    int n = proc.getNumPrograms();
+    switch (b) {
+    case B_PREV: proc.setCurrentProgram((proc.getCurrentProgram() + n - 1) % n); break;
+    case B_NEXT: proc.setCurrentProgram((proc.getCurrentProgram() + 1) % n); break;
+    case B_PRESET: presetMenu(); break;
+    case B_SAVE: saveDialog(); break;
+    case B_SMALLER: if (onSize) onSize(-0.1f); break;
+    case B_BIGGER: if (onSize) onSize(0.1f); break;
+    default: break;
+    }
+    timerCallback();
+    repaint();
+}
+} // namespace hzui
+
+HzEditor::HzEditor(HzProcessor &p) : AudioProcessorEditor(p), proc(p), panel(p)
+{
+    addAndMakeVisible(bar);
+    addAndMakeVisible(holder);
+    holder.addAndMakeVisible(panel);
+    zoom = std::make_unique<szoom::Driver>(holder, panel, (float)hzui::Panel::W, (float)hzui::Panel::H, juce::Colour(0xffa8161a),
+                                           juce::Colour(0xff0b0a12), &panel.sharp);
+    zoom->setSections(panel.zoomSections());
+    const double W = hzui::Panel::W, H = hzui::Panel::H + hzui::Bar::H;
+    /* as large as fits the screen at most */
+    auto area = juce::Rectangle<int>(0, 0, 1920, 1080);
+    if (auto *d = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())
+        area = d->userArea;
+    double fit = juce::jlimit(0.4, 2.0, juce::jmin((area.getWidth() - 40) / W, (area.getHeight() - 90) / H));
+    /* the size it was left at - read before the limits below resize the empty window; a new instance: the size last
+     * used anywhere */
+    const double kept = (double)proc.uiScale.load();
+    const bool keptSet = proc.uiScaleSet.load();
+    setResizable(true, true);
+    setResizeLimits((int)(W * 0.4), (int)(H * 0.4), (int)(W * fit), (int)(H * fit));
+    if (auto *c = getConstrainer())
+        c->setFixedAspectRatio(W / H);
+    /* the first time: at most 100 %, at most ~70 % of the screen (hosts add their own frame) */
+    double s = keptSet ? kept : winsize::last(juce::jmin(1.0, fit * 0.72));
+    s = juce::jlimit(0.4, fit, s);
+    bar.onSize = [this, fit](float d) {
+        double sc = juce::jlimit(0.4, fit, (double)getWidth() / hzui::Panel::W + d);
+        setSize((int)std::lround(hzui::Panel::W * sc), (int)std::lround((hzui::Panel::H + hzui::Bar::H) * sc));
+    };
+    sized = true;
+    setSize((int)std::lround(W * s), (int)std::lround(H * s));
+    help.withManual(kManual, juce::String::fromUTF8("HERZRASEN"));
+    addAndMakeVisible(help);
+    help.place(0.88f, 0.023f, 0.016f);
+    tips.setFinder([this](juce::Component &c, juce::Point<int> pt) -> swtd::Found {
+        juce::ignoreUnused(c, pt);
+        swtd::Found f;
+        juce::String l; f.param = hzui::Panel::tipParam(c, l); f.label = l;
+        return f;
+    });
+}
+
+HzEditor::~HzEditor()
+{
+    /* (the size, once more on closing: the next instance opens as large as this one was left) */
+    winsize::remember((double)proc.uiScale.load());
+}
+
+void HzEditor::resized()
+{
+    help.place(0.88f, 0.023f, 0.016f);
+    float s = (float)getWidth() / (float)hzui::Panel::W;
+    int barH = (int)std::lround(hzui::Bar::H * s);
+    bar.setTransform(juce::AffineTransform::scale(s));
+    bar.setBounds(0, 0, hzui::Panel::W, hzui::Bar::H);
+    holder.setBounds(0, barH, getWidth(), juce::jmax(1, getHeight() - barH));
+    panel.setBounds(0, 0, hzui::Panel::W, hzui::Panel::H);
+    if (zoom)
+        zoom->resized();
+    if (!sized)
+        return;
+    proc.uiScale = s;
+    proc.uiScaleSet = true;
+    winsize::remember((double)s);
+}
+
+juce::AudioProcessorEditor *HzProcessor::createEditor() { return new HzEditor(*this); }

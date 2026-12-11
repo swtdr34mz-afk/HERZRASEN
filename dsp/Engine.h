@@ -25,7 +25,11 @@ namespace hz
 {
 constexpr int NSTEP = 64, NLOCK = 16, NSLOT = 128, NBUILTIN = 16;
 
-enum Cond : uint8_t { C_NONE, C_PCT, C_FILL, C_NFILL, C_PRE, C_NPRE, C_NEI, C_NNEI, C_1ST, C_N1ST, C_AB, NCOND };
+enum Cond : uint8_t { C_NONE, C_PCT, C_FILL, C_NFILL, C_PRE, C_NPRE, C_NEI, C_NNEI, C_1ST, C_N1ST, C_AB,
+                      /* beyond the original: a chance only while FILL is on; from the A-th loop on; only before it */
+                      C_FILLPCT, C_GE, C_LT, NCOND };
+extern const char *const COND_NAME[NCOND];
+std::string condText(uint8_t cond, uint8_t a, uint8_t b);
 extern const uint8_t PCT_VALUES[21];       /* the probability condition's steps: 1, 2, 4 ... 99 % */
 extern const float SPEED_VALUES[7];        /* a track's speed: 1/8, 1/4, 1/2, 3/4, 1, 3/2, 2 */
 extern const uint8_t RTR_RATES[17];        /* retrig rates, in hits per whole note: 1, 2, 3, 4, 5, 6, 8 ... 80 */
@@ -48,6 +52,7 @@ struct Step {
     int8_t rtrVel = 0;          /* -127..127: the retrigs fade out (-) or in (+) */
     uint8_t cond = C_NONE, condA = 0, condB = 0;
     uint8_t synTrig = 1, smpTrig = 1, envTrig = 1, lfoTrig = 1;
+    int16_t sound = -1;         /* a sound lock: a sound of the pool plays on this step (-1: the track's own) */
     Lock lock[NLOCK];
     bool hasLock(int p) const;
     float lockOr(int p, float def) const;
@@ -62,7 +67,17 @@ struct TrackSeq {
 };
 struct Pattern {
     TrackSeq t[NTR];
+    bool empty() const;
     void clear() { *this = Pattern(); }
+};
+/* the euclidean way: pulses spread as evenly as can be over steps, turned by rotate; the track's length becomes steps */
+void euclid(TrackSeq &ts, int pulses, int steps, int rotate);
+constexpr int NPOOL = 128;
+struct PoolSound {
+    bool used = false;
+    int mach = M_DISABLE;
+    float v[NTP] = {};
+    char name[16] = {};
 };
 struct Transport {
     bool playing = false;
@@ -115,6 +130,7 @@ struct VoiceCoef {   /* a voice's coefficients for one chunk */
 struct Voice {
     int track = -1;
     int mach = M_DISABLE;
+    int sound = -1;                 /* the pool sound that plays (a sound lock), -1: the track's knobs */
     float sr = 48000.0f, dt = 1.0f / 48000.0f;
     bool active = false;
     float t = 0.0f;                 /* seconds since the hit */
@@ -190,7 +206,15 @@ public:
     std::atomic<uint32_t> flash{0};          /* a bit per track: a hit since the panel last looked */
     std::atomic<float> level[NVOICE];       /* per output pair (the eight voices' outs) */
     std::atomic<float> mainLevel{0.0f};
+    std::atomic<float> gainReduction{0.0f};  /* the compressor's, in dB (the display's meter) */
+    void restart() { wasPlaying = false; }   /* a new pattern: its loops counted from here */
     float ccFilter = 0.0f;                   /* MIDI CC 74: pushes every filter around its knob (-1..1) */
+    /* the sound pool (sound locks), the scenes' values (NaN: none) and the performance macros' pushes, set per block */
+    PoolSound pool[NPOOL];
+    float sceneVal[NTR][NLOCKABLE];
+    float perfAdd[NTR][NLOCKABLE] = {};
+    /* a track's sound as it would play on a step: its knobs, the step's sound lock and locks (P-lock -> sound) */
+    PoolSound soundOf(int track, const Step *s) const;
     /* the playing state, for the tests */
     const Voice &voiceAt(int v) const { return voice[v]; }
     static constexpr int NVOICES_MAX = NTR;
@@ -254,5 +278,6 @@ private:
     float fxEff(int g) const;
     float fxMod[NGLOBAL] = {};
     double lastBpm = 120.0;
+    long idleSamples = 0;               /* nothing sounding for this long: the FX rest too */
 };
 } // namespace hz

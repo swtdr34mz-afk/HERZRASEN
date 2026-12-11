@@ -113,10 +113,11 @@ static const char *const PAGE_LBL[TP_MACH] = {
     "TUN", "FIN", "BR", "SMP", "STA", "END", "LOP", "LEV",
     "ATK", "DEC", "SUS", "REL", "FRQ", "RES", "TYP", "ENV",
     "ATK", "HLD", "DEC", "OVR", "DEL", "REV", "PAN", "VOL",
-    "SM2", "TU2", "ST2", "LV2", "SRR", "BWH", "BWL", "BWP",
+    "SM2", "TU2", "ST2", "LV2", "SRR", "BWH", "BWL", "BWP", "SLC", "SLI",
     "SPD", "MUL", "FAD", "DST", "WAV", "SPH", "MOD", "DEP",
     "SPD", "MUL", "FAD", "DST", "WAV", "SPH", "MOD", "DEP", "TRK"};
 static const char *const BWPOS[2] = {"PRE", "POST"};
+static const char *const SLICES[7] = {"OFF", "2", "4", "8", "16", "32", "64"};
 static const char *const VOICES[2] = {"CLASSIC", "SPLIT"};
 
 const std::vector<int> &machinesFor(int track)
@@ -216,6 +217,8 @@ const std::vector<ParamDef> &params()
         add(TP_X_BWH, "x_bwh", "Base-Width HP", 0.0f, K_FREQ);
         add(TP_X_BWL, "x_bwl", "Base-Width LP", 1.0f, K_FREQ);
         add(TP_X_BWP, "x_bwp", "Base-Width Position", 1.0f, K_CHOICE, 2, BWPOS);
+        add(TP_X_SLC, "x_slc", "Slices", 0.0f, K_CHOICE, 7, SLICES);
+        add(TP_X_SLI, "x_sli", "Slice", 0.0f, K_CHOICE, 64, nullptr);
         add(TP_L_SPD, "lspd", "LFO Speed", 0.75f, K_LSPD);
         add(TP_L_MUL, "lmul", "LFO Multiplier", choiceValue(2, 24), K_LMUL, 24, LMUL);
         add(TP_L_FAD, "lfad", "LFO Fade", 0.5f, K_BI);
@@ -299,7 +302,7 @@ std::string paramText(int p, float v, int machine)
     const ParamDef &d = ps[(size_t)p];
     const int v127 = (int)std::lround(v * 127.0f);
     switch (d.kind) {
-    case K_CHOICE: case K_ONOFF: return d.choices[choiceIndex(v, d.steps)];
+    case K_CHOICE: case K_ONOFF: return d.choices ? std::string(d.choices[choiceIndex(v, d.steps)]) : fmt("%.0f", choiceIndex(v, d.steps) + 1);
     case K_LMUL: return d.choices[choiceIndex(v, d.steps)];
     case K_BI: return fmt("%+.0f", std::lround(v * 127.0f) - 64.0);
     case K_PAN: {
@@ -323,7 +326,7 @@ std::string paramText(int p, float v, int machine)
         if (i == 0) return "OFF";
         const int tp = i - 1;
         if (tp < 8) return machine >= 0 && MACH_KNOB[machine][tp][0] ? MACH_KNOB[machine][tp] : fmt("SRC%.0f", tp + 1);
-        static const char *const pg[6] = {"SRC", "SMP", "FLT", "AMP", "EXT", "LFO"};
+        static const char *const pg[6] = {"SRC", "SMP", "FLT", "AMP", "EXT", "EXT"};
         return std::string(pg[tp / 8]) + ":" + PAGE_LBL[tp];
     }
     case K_TRK: { const int i = choiceIndex(v, d.steps); return i == 0 ? std::string("OWN") : std::string(TR_SHORT[i - 1]); }

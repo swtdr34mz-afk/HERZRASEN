@@ -305,6 +305,42 @@ int main()
         const Out o = run(*e, SR, 1.0f);
         CHECK(o.finite && rms(o, SR, 0.6f, 0.9f) > 0.003f, "two samples: %.4f", rms(o, SR, 0.6f, 0.9f));
     }
+    /* the euclidean generator: 5 in 16, rotated, length 16 */
+    {
+        TrackSeq ts;
+        euclid(ts, 5, 13, 2);
+        int c = 0;
+        for (int i = 0; i < 13; ++i) c += ts.s[i].type == TRIG_NOTE;
+        CHECK(c == 5 && ts.length == 13, "euclid 5/13: %d trigs, length %d", c, ts.length);
+    }
+    /* >= 3: the trig comes in from the third loop on (6 of 8 loops) */
+    CHECK(condCount(C_GE, 3, 0, false) == 6, ">=3: %d", condCount(C_GE, 3, 0, false));
+    CHECK(condCount(C_LT, 3, 0, false) == 2, "<3: %d", condCount(C_LT, 3, 0, false));
+    /* a sound lock: the step plays a pool sound (a cowbell machine on the BD track's step) */
+    {
+        auto e = fresh(SR);
+        shortKit(*e);
+        PoolSound ps = e->soundOf(T_SD, nullptr);
+        ps.mach = M_SY_DUAL_VCO;
+        for (int k = 0; k < 8; ++k) ps.v[TP_SRC0 + k] = MACH_DEF[M_SY_DUAL_VCO][k];
+        e->pool[3] = ps;
+        Step &st = e->pat.t[T_SD].s[0];
+        st.type = TRIG_NOTE; st.sound = 3;
+        run(*e, SR, 0.02f, tr);
+        CHECK(e->voiceAt(TR_VOICE[T_SD]).mach == M_SY_DUAL_VCO, "sound lock: machine %d", e->voiceAt(TR_VOICE[T_SD]).mach);
+    }
+    /* slicing: 4 slices, slice 3 - the sample starts three quarters in */
+    {
+        auto e = fresh(SR);
+        e->setMachine(T_CY, M_DISABLE);
+        e->setParam(pidx(T_CY, TP_S_SMP), choiceValue(15, NSLOT));
+        e->setParam(pidx(T_CY, TP_X_SLC), choiceValue(2, 7));
+        e->setParam(pidx(T_CY, TP_X_SLI), choiceValue(3, 64));
+        e->hit(T_CY, 1.0f);
+        const auto &v = e->voiceAt(TR_VOICE[T_CY]);
+        const double n = (double)v.smp->d.size();
+        CHECK(std::fabs(v.spos / n - 0.75) < 0.01, "slice 4 of 4 starts at %.3f", v.spos / n);
+    }
     /* hearing safety: every knob at the top, every track at once, FX feedback up - finite, under -3 dBFS */
     {
         auto e = fresh(SR);

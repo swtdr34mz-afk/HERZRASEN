@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <cstdio>
 #include <limits>
 
 namespace hz
@@ -11,6 +12,42 @@ namespace hz
 const uint8_t PCT_VALUES[21] = {1, 2, 4, 6, 9, 13, 19, 25, 33, 41, 50, 59, 67, 75, 81, 87, 91, 94, 96, 98, 99};
 const float SPEED_VALUES[7] = {0.125f, 0.25f, 0.5f, 0.75f, 1.0f, 1.5f, 2.0f};
 const uint8_t RTR_RATES[17] = {1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24, 32, 40, 48, 64, 80};
+const char *const COND_NAME[NCOND] = {"---", "%", "FILL", "!FILL", "PRE", "!PRE", "NEI", "!NEI", "1ST", "!1ST", "A:B",
+                                      "FIL%", ">=", "<"};
+
+std::string condText(uint8_t cond, uint8_t a, uint8_t b)
+{
+    char t[16];
+    switch (cond) {
+    case C_PCT: std::snprintf(t, sizeof t, "%d%%", PCT_VALUES[std::min<int>(a, 20)]); return t;
+    case C_FILLPCT: std::snprintf(t, sizeof t, "F%d%%", PCT_VALUES[std::min<int>(a, 20)]); return t;
+    case C_AB: std::snprintf(t, sizeof t, "%d:%d", std::max(1, (int)a), std::max(2, (int)b)); return t;
+    case C_GE: std::snprintf(t, sizeof t, ">=%d", std::max(1, (int)a)); return t;
+    case C_LT: std::snprintf(t, sizeof t, "<%d", std::max(1, (int)a)); return t;
+    default: return cond < NCOND ? COND_NAME[cond] : "---";
+    }
+}
+
+bool Pattern::empty() const
+{
+    for (const auto &ts : t)
+        for (const auto &s : ts.s) if (s.type != TRIG_NONE) return false;
+    return true;
+}
+
+void euclid(TrackSeq &ts, int pulses, int steps, int rotate)
+{
+    steps = std::max(1, std::min(steps, NSTEP));
+    pulses = std::max(0, std::min(pulses, steps));
+    ts.length = (uint8_t)steps;
+    for (int i = 0; i < steps; ++i) {
+        const int j = ((i - rotate) % steps + steps) % steps;
+        const bool on = pulses > 0 && (j * pulses) % steps < pulses;
+        Step &s = ts.s[i];
+        if (on && s.type == TRIG_NONE) s.type = TRIG_NOTE;
+        if (!on && s.type == TRIG_NOTE) s.type = TRIG_NONE;
+    }
+}
 
 namespace
 {
@@ -81,6 +118,7 @@ Engine::Engine()
         for (float &l : lockNow[t]) l = NaN;
     }
     for (auto &l : level) l.store(0.0f);
+    for (auto &tr : sceneVal) for (float &x : tr) x = NaN;
     evs.reserve(512);
 }
 
@@ -154,6 +192,9 @@ bool Engine::condTrue(int track, const Step &s, long k)
         r = (int)(loop % b) == a - 1;
         break;
     }
+    case C_FILLPCT: r = fill.load() && rand01() * 100.0f < (float)PCT_VALUES[std::min<int>(s.condA, 20)]; break;
+    case C_GE: r = loop >= std::max(1, (int)s.condA) - 1; break;
+    case C_LT: r = loop < std::max(1, (int)s.condA) - 1; break;
     default: self = s.cond != C_NONE; break;
     }
     if (self && s.cond != C_NONE) lastCond[track] = r;
@@ -251,8 +292,10 @@ void Engine::trigger(int track, float vel, int note, float lenSec, const Step *s
     const bool syn = !s || s->synTrig, smpT = !s || s->smpTrig, envT_ = !s || s->envTrig, lfoT = !s || s->lfoTrig;
     /* the hit before fades out under the new one (a shared voice: the partner is cut off) */
     if (v.active) { v.tailFade = 1.0f; }
-    const int mach = machineOf(track);
-    const bool newTrack = v.track != track;
+    const int snd = s && s->sound >= 0 && s->sound < NPOOL && pool[s->sound].used ? s->sound : -1;
+    const int mach = snd >= 0 ? pool[snd].mach : machineOf(track);
+    const bool newTrack = v.track != track || v.sound != snd;
+    v.sound = snd;
     v.track = track;
     v.mach = mach;
     for (float &l : v.lock) l = NaN;
@@ -283,7 +326,9 @@ void Engine::trigger(int track, float vel, int note, float lenSec, const Step *s
         v.smp = si > 0 ? slot[si].load() : nullptr;
         v.sOn = v.smp && !v.smp->d.empty();
         if (v.sOn) {
-            const float a = eff(v, TP_S_STA), b = eff(v, TP_S_END);
+            float a = eff(v, TP_S_STA), b = eff(v, TP_S_END);
+            const int slc = choiceIndex(eff(v, TP_X_SLC), 7);
+            if (slc > 0) { const int ns = 1 << slc, i = choiceIndex(eff(v, TP_X_SLI), 64) % ns; a = (float)i / ns; b = (float)(i + 1) / ns; }
             v.spos = (double)(b >= a ? a : b) * (double)(v.smp->d.size() - 1);
             if (b < a) v.spos = (double)a * (double)(v.smp->d.size() - 1);
         }
@@ -314,11 +359,25 @@ void Engine::trigger(int track, float vel, int note, float lenSec, const Step *s
     flash.fetch_or(1u << track);
 }
 
+PoolSound Engine::soundOf(int track, const Step *s) const
+{
+    PoolSound ps;
+    ps.used = true;
+    const bool pooled = s && s->sound >= 0 && s->sound < NPOOL && pool[s->sound].used;
+    ps.mach = pooled ? pool[s->sound].mach : machineOf(track);
+    for (int p = 0; p < NTP; ++p) ps.v[p] = pooled ? pool[s->sound].v[p] : tp(track, p);
+    if (s) for (const auto &l : s->lock) if (l.p < NLOCKABLE) ps.v[l.p] = l.v;
+    std::snprintf(ps.name, sizeof ps.name, "%s %s", TR_SHORT[track], MACH_NAME[ps.mach]);
+    return ps;
+}
+
 float Engine::eff(const Voice &v, int p) const
 {
     if (v.track < 0) return 0.0f;
-    const float base = std::isnan(v.lock[p]) ? tp(v.track, p) : v.lock[p];
-    return clamp01(base + v.mod[p]);
+    float base = !std::isnan(v.lock[p]) ? v.lock[p] : (v.sound >= 0 ? pool[v.sound].v[p] : tp(v.track, p));
+    const float sc = sceneVal[v.track][p];
+    if (!std::isnan(sc)) base = sc;
+    return clamp01(base + perfAdd[v.track][p] + v.mod[p]);
 }
 
 /* ---------- the LFOs ---------- */
@@ -421,7 +480,9 @@ void Engine::voiceBlock(Voice &v)
     b.sRev = eff(v, TP_A_REV);
     if (v.sOn && v.smp) {
         const double n = (double)v.smp->d.size() - 1;
-        const float a = eff(v, TP_S_STA), e = eff(v, TP_S_END);
+        float a = eff(v, TP_S_STA), e = eff(v, TP_S_END);
+        const int slc = choiceIndex(eff(v, TP_X_SLC), 7);
+        if (slc > 0) { const int ns = 1 << slc, i = choiceIndex(eff(v, TP_X_SLI), 64) % ns; a = (float)i / ns; e = (float)(i + 1) / ns; }
         b.sRev2 = e < a;
         b.sA = (double)std::min(a, e) * n;
         b.sB = (double)std::max(a, e) * n;
@@ -553,6 +614,19 @@ void Engine::process(float *L, float *R, int n, const Transport &tr, float *cons
         t2.ppq = tr.ppq + (double)off * tr.bpm / 60.0 / sr;
         lastBpm = tr.bpm > 0 ? tr.bpm : 120.0;
         schedule(m, t2);
+        /* nothing plays and the effects have rung out: no work at all (only the LFOs' clocks keep going) */
+        bool any = !evs.empty();
+        for (const auto &v : voice) any = any || v.active || v.tailFade > 0.0f;
+        if (!any && idleSamples > (long)(sr * 12.0f)) {
+            std::fill(L + off, L + off + m, 0.0f);
+            std::fill(R + off, R + off + m, 0.0f);
+            if (vout) for (int i = 0; i < NVOICE * 2; ++i) if (vout[i]) std::fill(vout[i] + off, vout[i] + off + m, 0.0f);
+            for (auto &l : level) l.store(l.load() * 0.85f);
+            mainLevel.store(0.0f);
+            off += m;
+            continue;
+        }
+        if (any) idleSamples = 0;
         size_t ei = 0;
         std::fill(bufML.begin(), bufML.begin() + m, 0.0f);
         std::fill(bufMR.begin(), bufMR.begin() + m, 0.0f);
@@ -604,6 +678,9 @@ void Engine::process(float *L, float *R, int n, const Transport &tr, float *cons
         }
         for (int vi = 0; vi < NVOICE; ++vi) level[vi].store(std::max(peak[vi], level[vi].load() * 0.85f));
         fxBlock(L + off, R + off, m, lastBpm);
+        float pk = 0.0f;
+        for (int i = 0; i < m; ++i) pk = std::max(pk, std::fabs(L[off + i]) + std::fabs(R[off + i]));
+        idleSamples = pk < 1.0e-5f ? idleSamples + m : 0;
         off += m;
     }
 }
@@ -649,6 +726,7 @@ void Engine::fxBlock(float *L, float *R, int n, double bpm)
     const float vol = gp(G_VOLUME) * 1.25f;
     const float scA = lpA(seq == 3 ? 1200.0f : 200.0f, sr);
     const float relLim = co(0.08f, sr);
+    float grMax = 0.0f;
     for (int i = 0; i < n; ++i) {
         /* delay */
         dlyTime += 0.0005f * (target - dlyTime);
@@ -725,6 +803,7 @@ void Engine::fxBlock(float *L, float *R, int n, double bpm)
         cmpEnv = lv > cmpEnv ? cAtk * cmpEnv + (1.0f - cAtk) * lv : cRel * cmpEnv + (1.0f - cRel) * lv;
         const float gr = cmpEnv > thr ? (cmpEnv - thr) * (1.0f - 1.0f / ratio) : 0.0f;
         const float cg = std::pow(10.0f, -gr / 20.0f) * mup;
+        grMax = std::max(grMax, gr * cMix);
         mL = (mL * (1.0f - cMix) + mL * cg * cMix) * cVol;
         mR = (mR * (1.0f - cMix) + mR * cg * cMix) * cVol;
         if (delPost) { mL += dL; mR += dR; }
@@ -748,5 +827,6 @@ void Engine::fxBlock(float *L, float *R, int n, double bpm)
     float pk = 0.0f;
     for (int i = 0; i < n; ++i) pk = std::max(pk, std::max(std::fabs(L[i]), std::fabs(R[i])));
     mainLevel.store(std::max(pk, mainLevel.load() * 0.85f));
+    gainReduction.store(std::max(grMax, gainReduction.load() * 0.9f));
 }
 } // namespace hz

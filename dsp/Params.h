@@ -47,6 +47,7 @@ enum TrackParam {
     TP_A_ATK, TP_A_HLD, TP_A_DEC, TP_A_OVR, TP_A_DEL, TP_A_REV, TP_A_PAN, TP_A_VOL,
     /* beyond the original: a second sample, sample-rate reduction, a clean HP/LP pair (before or after the filter) */
     TP_X_SMP, TP_X_TUN, TP_X_STA, TP_X_LEV, TP_X_SRR, TP_X_BWH, TP_X_BWL, TP_X_BWP,
+    TP_X_SLC, TP_X_SLI,                 /* slicing: the sample cut into a grid of slices, the slice that plays */
     TP_L_SPD, TP_L_MUL, TP_L_FAD, TP_L_DST, TP_L_WAV, TP_L_SPH, TP_L_MOD, TP_L_DEP,
     /* the second LFO, which may also reach another track (TRK) */
     TP_M_SPD, TP_M_MUL, TP_M_FAD, TP_M_DST, TP_M_WAV, TP_M_SPH, TP_M_MOD, TP_M_DEP, TP_M_TRK,

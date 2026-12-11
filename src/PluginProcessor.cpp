@@ -1,0 +1,652 @@
+/* SPDX-License-Identifier: MPL-2.0
+ * Copyright (C) 2026 swtdr34mz (HERZRASEN) */
+#include "PluginProcessor.h"
+#include "PluginEditor.h"
+#include <cmath>
+#include <cstring>
+
+using namespace hz;
+
+namespace
+{
+const float NaNf = std::numeric_limits<float>::quiet_NaN();
+double bpmOf(float v) { return 30.0 + v * 270.0; }
+/* the output buses: the main out, then one pair per voice as on the hardware's back */
+const char *const OUT_NAME[NVOICE] = {"BD", "SD", "RS-CP", "BT", "LT", "MT-HT", "CH-OH", "CY-CB"};
+} // namespace
+
+juce::AudioProcessorValueTreeState::ParameterLayout HzProcessor::createLayout()
+{
+    juce::AudioProcessorValueTreeState::ParameterLayout layout;
+    for (int p = 0; p < numParams(); ++p) {
+        const ParamDef &d = hz::params()[(size_t)p];
+        juce::ParameterID id{d.id, 1};
+        if (d.kind == K_ONOFF) {
+            layout.add(std::make_unique<juce::AudioParameterBool>(id, d.name, d.def >= 0.5f));
+            continue;
+        }
+        layout.add(std::make_unique<juce::AudioParameterFloat>(
+            id, d.name, juce::NormalisableRange<float>(0.0f, 1.0f, d.steps > 1 ? 1.0f / (float)(d.steps - 1) : 0.0f), d.def,
+            juce::AudioParameterFloatAttributes().withStringFromValueFunction([p](float v, int) { return juce::String(paramText(p, v)); })));
+    }
+    layout.add(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{"sep_outs", 1}, "Separate Outs", false));
+    return layout;
+}
+
+juce::AudioProcessor::BusesProperties HzProcessor::buses()
+{
+    BusesProperties b;
+    b = b.withOutput("Main", juce::AudioChannelSet::stereo(), true);
+    for (int v = 0; v < NVOICE; ++v)
+        b = b.withOutput(juce::String(OUT_NAME[v]) + " Out", juce::AudioChannelSet::stereo(), false);
+    return b;
+}
+
+HzProcessor::HzProcessor()
+    : AudioProcessor(buses()), apvts(*this, nullptr, "HERZRASEN", createLayout()), engine(std::make_unique<Engine>())
+{
+    params.resize((size_t)numParams());
+    for (int p = 0; p < numParams(); ++p)
+        params[(size_t)p] = apvts.getParameter(hz::params()[(size_t)p].id);
+    for (int t = 0; t < NTR; ++t) { stepNow[t].store(-1); flashUntil[t].store(0); }
+    for (auto &l : level) l.store(0.0f);
+    for (auto &a : perfAmt) a.store(0.0f);
+    for (auto &s : scene) for (auto &t : s) for (float &x : t) x = NaNf;
+    std::memset(perf, 0, sizeof perf);
+    pats.resize(NPAT);
+    engine->prepare(48000.0f);
+    loadUserPresets();
+    factoryProject(0);
+    storeKit();
+}
+
+/* ------------------------------------------------------------------------------------------ the values */
+void HzProcessor::setValue(int p, float v)
+{
+    if (auto *pr = param(p)) {
+        pr->beginChangeGesture();
+        pr->setValueNotifyingHost(juce::jlimit(0.0f, 1.0f, v));
+        pr->endChangeGesture();
+    }
+}
+
+int HzProcessor::machineOf(int t) const
+{
+    const auto &ml = machinesFor(t);
+    return ml[(size_t)choiceIndex(value(pidx(t, TP_MACH)), (int)ml.size())];
+}
+
+void HzProcessor::setMachine(int t, int m)
+{
+    const auto &ml = machinesFor(t);
+    for (size_t i = 0; i < ml.size(); ++i)
+        if (ml[i] == m) {
+            setValue(pidx(t, TP_MACH), choiceValue((int)i, (int)ml.size()));
+            for (int k = 0; k < 8; ++k) setValue(pidx(t, TP_SRC0 + k), MACH_DEF[m][k]);
+            return;
+        }
+}
+
+/* ------------------------------------------------------------------------------------------ the patterns */
+Pattern HzProcessor::pattern(int i) const
+{
+    const juce::SpinLock::ScopedLockType l(lock);
+    return pats[(size_t)juce::jlimit(0, NPAT - 1, i)];
+}
+
+void HzProcessor::setPattern(int i, const Pattern &p)
+{
+    {
+        const juce::SpinLock::ScopedLockType l(lock);
+        pats[(size_t)juce::jlimit(0, NPAT - 1, i)] = p;
+    }
+    ++patVersion;
+}
+
+void HzProcessor::editCurrent(const std::function<void(Pattern &)> &f)
+{
+    {
+        const juce::SpinLock::ScopedLockType l(lock);
+        f(pats[(size_t)curPat.load()]);
+    }
+    ++patVersion;
+}
+
+bool HzProcessor::patternEmpty(int i) const
+{
+    const juce::SpinLock::ScopedLockType l(lock);
+    return pats[(size_t)juce::jlimit(0, NPAT - 1, i)].empty();
+}
+
+void HzProcessor::selectPattern(int i)
+{
+    i = juce::jlimit(0, NPAT - 1, i);
+    if (!playing() || changeMode.load() >= 1) {
+        nextPat.store(i);
+        if (!playing()) { curPat.store(i); nextPat.store(-1); ++patVersion; }
+        return;
+    }
+    nextPat.store(i);
+}
+
+void HzProcessor::setChain(const std::vector<int> &c)
+{
+    const juce::SpinLock::ScopedLockType l(lock);
+    chain = c;
+    chainPos.store(0);
+}
+
+int HzProcessor::patternSteps(const Pattern &p) const
+{
+    /* the pattern's length: its longest track, in 1/16 steps (at least one bar) */
+    float most = 16.0f;
+    for (const auto &t : p.t) {
+        bool any = false;
+        for (int i = 0; i < t.length; ++i) any = any || t.s[i].type != TRIG_NONE;
+        if (any) most = std::max(most, (float)t.length / SPEED_VALUES[std::min<int>(t.speed, 6)]);
+    }
+    return (int)std::ceil(most);
+}
+
+/* ------------------------------------------------------------------------------------------ the kit */
+void HzProcessor::storeKit()
+{
+    kit.resize((size_t)numParams());
+    for (int p = 0; p < numParams(); ++p) kit[(size_t)p] = value(p);
+}
+
+void HzProcessor::reloadKit()
+{
+    if ((int)kit.size() != numParams()) return;
+    for (int p = 0; p < numParams(); ++p)
+        if (hz::params()[(size_t)p].track >= 0 || hz::params()[(size_t)p].tp < G_ACCENT) setValue(p, kit[(size_t)p]);
+}
+
+void HzProcessor::controlAll(int tp, float delta)
+{
+    for (int t = 0; t < NTR; ++t) setValue(pidx(t, tp), value(pidx(t, tp)) + delta);
+}
+
+/* ------------------------------------------------------------------------------------------ the pool */
+PoolSound HzProcessor::poolSound(int i) const
+{
+    const juce::SpinLock::ScopedLockType l(lock);
+    return poolUi[juce::jlimit(0, NPOOL - 1, i)];
+}
+
+void HzProcessor::setPoolSound(int i, const PoolSound &s)
+{
+    {
+        const juce::SpinLock::ScopedLockType l(lock);
+        poolUi[juce::jlimit(0, NPOOL - 1, i)] = s;
+    }
+    ++poolVersion;
+}
+
+int HzProcessor::saveStepAsSound(int track, int step)
+{
+    Pattern p = current();
+    const Step &st = p.t[track].s[juce::jlimit(0, NSTEP - 1, step)];
+    PoolSound ps;
+    ps.used = true;
+    const bool pooled = st.sound >= 0 && st.sound < NPOOL && poolSound(st.sound).used;
+    const PoolSound src = pooled ? poolSound(st.sound) : PoolSound();
+    ps.mach = pooled ? src.mach : machineOf(track);
+    for (int q = 0; q < NTP; ++q) ps.v[q] = pooled ? src.v[q] : value(pidx(track, q));
+    for (const auto &l : st.lock) if (l.p < NLOCKABLE) ps.v[l.p] = l.v;
+    int slotI = -1;
+    {
+        const juce::SpinLock::ScopedLockType l(lock);
+        for (int i = 0; i < NPOOL && slotI < 0; ++i) if (!poolUi[i].used) slotI = i;
+    }
+    if (slotI < 0) return -1;
+    std::snprintf(ps.name, sizeof ps.name, "%s %02d", TR_SHORT[track], slotI + 1);
+    setPoolSound(slotI, ps);
+    return slotI;
+}
+
+/* ------------------------------------------------------------------------------------------ playing */
+void HzProcessor::hit(int track, float vel, int note)
+{
+    int a, c, b, m;
+    hitFifo.prepareToWrite(1, a, c, b, m);
+    if (c > 0) hits[a] = {track, vel, note};
+    else if (m > 0) hits[b] = {track, vel, note};
+    hitFifo.finishedWrite(c + m);
+    flashUntil[track] = juce::Time::getMillisecondCounter() + 90;
+}
+
+void HzProcessor::setInternalPlay(bool on)
+{
+    internalPlay.store(on);
+}
+
+bool HzProcessor::isBusesLayoutSupported(const BusesLayout &layouts) const
+{
+    auto o = layouts.getMainOutputChannelSet();
+    if (o != juce::AudioChannelSet::stereo() && o != juce::AudioChannelSet::mono())
+        return false;
+    for (int b = 1; b < layouts.outputBuses.size(); ++b) {
+        auto s = layouts.outputBuses[b];
+        if (!s.isDisabled() && s != juce::AudioChannelSet::stereo())
+            return false;
+    }
+    return layouts.inputBuses.isEmpty();
+}
+
+void HzProcessor::prepareToPlay(double sampleRate, int)
+{
+    engine->prepare((float)sampleRate);
+    patVersionEngine = 0;
+    poolVersionEngine = 0;
+    internalPpq = 0.0;
+}
+
+void HzProcessor::handleMidi(const juce::MidiMessage &m)
+{
+    if (m.isController() && m.getControllerNumber() == 74) {
+        /* (CC 74 moves every filter around where its knob stands: it never takes the knob away) */
+        ccFilter = ((float)m.getControllerValue() - 64.0f) / 64.0f;
+        return;
+    }
+    if (!m.isNoteOn()) return;
+    const int note = m.getNoteNumber();
+    /* the General MIDI drum map (and its neighbours), and from note 60 up the selected track played chromatically */
+    for (int t = 0; t < NTR; ++t) {
+        bool match = note == TR_NOTE[t] || (t == T_BD && note == 35) || (t == T_SD && note == 40) ||
+                     (t == T_LT && note == 47) || (t == T_HT && note == 48) || (t == T_CH && note == 44) ||
+                     (t == T_CY && (note == 57 || note == 51 || note == 59));
+        if (match) engine->hit(t, (float)m.getVelocity() / 127.0f);
+    }
+    if (note >= 60 && note < 96) engine->hit(selTrack.load(), (float)m.getVelocity() / 127.0f, note - 72);
+}
+
+void HzProcessor::switchTo(int i)
+{
+    curPat.store(i);
+    ++patVersion;
+}
+
+void HzProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuffer &midi)
+{
+    juce::ScopedNoDenormals noDenormals;
+    const int n = buffer.getNumSamples();
+    Engine &e = *engine;
+    for (int p = 0; p < numParams(); ++p) e.setParam(p, params[(size_t)p]->getValue());
+
+    /* the clock: the host's while it plays; else its own (the host's tempo if it has one) */
+    Transport t;
+    double bpm = bpmOf(value(gidx(G_TEMPO)));
+    bool hostPlay = false;
+    double hostPpq = 0.0;
+    if (auto *ph = getPlayHead())
+        if (auto pos = ph->getPosition()) {
+            if (auto b = pos->getBpm())
+                if (wrapperType != wrapperType_Standalone) bpm = *b;
+            hostPlay = pos->getIsPlaying();
+            if (auto q = pos->getPpqPosition()) hostPpq = *q;
+        }
+    if (wrapperType == wrapperType_Standalone) hostPlay = false;
+    if (dawMode.load()) { hostPlay = false; internalPlay.store(false); }
+    t.bpm = juce::jlimit(20.0, 400.0, bpm);
+    const double spb = t.bpm / 60.0 / getSampleRate();
+    const bool play = hostPlay || internalPlay.load();
+    if (play && !wasPlaying) {
+        internalPpq = 0.0;
+        patStartPpq = hostPlay ? hostPpq : 0.0;
+        if (nextPat.load() >= 0) { switchTo(nextPat.exchange(-1)); }
+    }
+    wasPlaying = play;
+    if (hostPlay) { t.playing = true; t.ppq = hostPpq; internalPlay.store(false); }
+    else if (internalPlay.load()) { t.playing = true; t.ppq = internalPpq; }
+    hostPlaying.store(hostPlay);
+    bpmNow.store((float)t.bpm);
+
+    /* the patterns: the one that plays; at its end the queued one (or the chain's next) takes over */
+    {
+        const juce::SpinLock::ScopedTryLockType lk(lock);
+        if (lk.isLocked()) {
+            if (play) {
+                const int steps = patternSteps(pats[(size_t)curPat.load()]);
+                const double len = steps * 0.25;
+                const int mode = changeMode.load();
+                int want = nextPat.load();
+                if (want < 0 && chain.size() > 1 && t.ppq - patStartPpq + n * spb >= len) {
+                    const int cp = (chainPos.load() + 1) % (int)chain.size();
+                    chainPos.store(cp);
+                    want = chain[(size_t)cp];
+                    if (want != curPat.load()) nextPat.store(want);
+                }
+                if (want >= 0 && (mode >= 1 || t.ppq - patStartPpq >= len)) {
+                    curPat.store(nextPat.exchange(-1));
+                    ++patVersion;
+                    if (mode != 2) { patStartPpq = t.ppq; e.restart(); }
+                }
+                while (t.ppq - patStartPpq >= len) patStartPpq += len;
+                patSteps.store(steps);
+                patPos.store((int)((t.ppq - patStartPpq) / 0.25));
+            }
+            if (patVersionEngine != patVersion.load() || patEngine != curPat.load()) {
+                patVersionEngine = patVersion.load();
+                patEngine = curPat.load();
+                e.pat = pats[(size_t)curPat.load()];
+            }
+            if (poolVersionEngine != poolVersion.load()) {
+                poolVersionEngine = poolVersion.load();
+                for (int i = 0; i < NPOOL; ++i) e.pool[i] = poolUi[i];
+            }
+        }
+    }
+    /* the scenes and the macros (an active scene sets its knobs; the macros push theirs, scaled by QUICK PERF) */
+    const int sc = sceneOn.load();
+    const float qp = quickPerf.load();
+    for (int tr_ = 0; tr_ < NTR; ++tr_)
+        for (int q = 0; q < NLOCKABLE; ++q) {
+            e.sceneVal[tr_][q] = sc >= 0 ? scene[sc][tr_][q] : NaNf;
+            float add = 0.0f;
+            for (int m = 0; m < NSCENE; ++m) {
+                const float a = perfAmt[m].load();
+                if (a > 0.0f && perf[m][tr_][q] != 0.0f) add += perf[m][tr_][q] * a * qp;
+            }
+            e.perfAdd[tr_][q] = add;
+        }
+    e.fill.store(fillHeld.load());
+    e.muteMask.store(mutes.load());
+    e.ccFilter = ccFilter;
+    t.ppq -= patStartPpq;   /* (the engine counts from the pattern's start) */
+
+    /* the outputs: the main out, and the voices whose own output is on */
+    float *L = buffer.getWritePointer(0);
+    float *R = buffer.getNumChannels() > 1 ? buffer.getWritePointer(1) : nullptr;
+    std::vector<float> monoR;
+    float *outs[2 * NVOICE] = {}, *hostOut[2 * NVOICE] = {};
+    bool anyOut = false;
+    if ((int)outScratch.size() < 2 * NVOICE * n + n) outScratch.assign((size_t)(2 * NVOICE * n + n), 0.0f);
+    for (int v = 0; v < NVOICE; ++v) {
+        auto *bus = getBus(false, 1 + v);
+        if (bus != nullptr && bus->isEnabled() && bus->getNumberOfChannels() == 2) {
+            const int ch0 = getChannelIndexInProcessBlockBuffer(false, 1 + v, 0);
+            if (ch0 >= 2 && ch0 + 1 < buffer.getNumChannels()) {
+                for (int c = 0; c < 2; ++c) {
+                    hostOut[2 * v + c] = buffer.getWritePointer(ch0 + c);
+                    outs[2 * v + c] = outScratch.data() + (size_t)((2 * v + c) * n);
+                }
+                anyOut = true;
+            }
+        }
+    }
+    if (R == nullptr) R = outScratch.data() + (size_t)(2 * NVOICE * n);
+    auto *sep = apvts.getRawParameterValue("sep_outs");
+    e.outsAlsoMix = !(sep != nullptr && sep->load() >= 0.5f);
+    {
+        int a, cnt, b, m2;
+        hitFifo.prepareToRead(hitFifo.getNumReady(), a, cnt, b, m2);
+        for (int i = 0; i < cnt + m2; ++i) {
+            const PadHit &h = i < cnt ? hits[(size_t)(a + i)] : hits[(size_t)(b + i - cnt)];
+            e.hit(h.track, h.vel, h.note);
+            /* live recording: a pad played while it records goes into the pattern, on the nearest step */
+            if (t.playing && liveRec.load()) {
+                const int len = e.pat.t[h.track].length;
+                const double sl = 0.25 / SPEED_VALUES[std::min<int>(e.pat.t[h.track].speed, 6)];
+                const int st = (int)std::lround(t.ppq / sl) % std::max(1, len);
+                const juce::SpinLock::ScopedTryLockType lk(lock);
+                if (lk.isLocked()) {
+                    Step &s = pats[(size_t)curPat.load()].t[h.track].s[st];
+                    s.type = TRIG_NOTE;
+                    s.vel = (uint8_t)juce::jlimit(1, 127, (int)(h.vel * 127.0f));
+                    ++patVersion;
+                }
+            }
+        }
+        hitFifo.finishedRead(cnt + m2);
+    }
+    int at = 0;
+    auto seg = [&](int from, int to) {
+        if (to <= from) return;
+        Transport s = t;
+        s.ppq = t.ppq + from * spb;
+        float *o[2 * NVOICE];
+        for (int i = 0; i < 2 * NVOICE; ++i) o[i] = outs[i] != nullptr ? outs[i] + from : nullptr;
+        e.process(L + from, R + from, to - from, s, anyOut ? o : nullptr);
+    };
+    for (const auto meta : midi) {
+        const int pos = juce::jlimit(0, n, meta.samplePosition);
+        if (pos > at) { seg(at, pos); at = pos; }
+        handleMidi(meta.getMessage());
+    }
+    seg(at, n);
+    midi.clear();
+    for (int i = 0; i < 2 * NVOICE; ++i)
+        if (hostOut[i] != nullptr && hostOut[i] != L && hostOut[i] != R)
+            std::memcpy(hostOut[i], outs[i], sizeof(float) * (size_t)n);
+    if (t.playing && !hostPlay) internalPpq += n * spb;
+
+    /* what the panel shows */
+    for (int i = 0; i < NTR; ++i) stepNow[i].store(e.stepNow[i].load());
+    const auto f = e.flash.exchange(0);
+    const auto now = juce::Time::getMillisecondCounter();
+    for (int i = 0; i < NTR; ++i) if (f & (1u << i)) flashUntil[i] = now + 90;
+    for (int v = 0; v < NVOICE; ++v) level[v].store(e.level[v].load());
+    mainLevel.store(e.mainLevel.load());
+    gainReduction.store(e.gainReduction.load());
+}
+
+/* ------------------------------------------------------------------------------------------ the samples */
+int HzProcessor::loadSample(const juce::File &f, int slot)
+{
+    juce::AudioFormatManager fm;
+    fm.registerBasicFormats();
+    std::unique_ptr<juce::AudioFormatReader> r(f.existsAsFile() ? fm.createReaderFor(f) : nullptr);
+    if (r == nullptr || r->sampleRate <= 0.0 || r->lengthInSamples < 2) return -1;
+    if (slot < 0)
+        for (int i = 1 + NBUILTIN; i < NSLOT && slot < 0; ++i)
+            if (samplePath[i].isEmpty() || samplePath[i] == f.getFullPathName()) slot = i;
+    if (slot < 1 + NBUILTIN || slot >= NSLOT) return -1;
+    /* mono, at most 60 seconds, its peak at -2 dB */
+    const int len = (int)juce::jmin<juce::int64>(r->lengthInSamples, (juce::int64)(r->sampleRate * 60.0));
+    juce::AudioBuffer<float> b((int)r->numChannels, len);
+    r->read(&b, 0, len, 0, true, true);
+    auto sd = std::make_shared<SampleData>();
+    sd->d.resize((size_t)len);
+    float pk = 1.0e-6f;
+    for (int i = 0; i < len; ++i) {
+        float s = 0.0f;
+        for (int c = 0; c < b.getNumChannels(); ++c) s += b.getSample(c, i);
+        s /= (float)juce::jmax(1, b.getNumChannels());
+        sd->d[(size_t)i] = s;
+        pk = juce::jmax(pk, std::fabs(s));
+    }
+    for (float &s : sd->d) s *= 0.79f / pk;
+    sd->rate = (float)r->sampleRate;
+    sd->name = f.getFileNameWithoutExtension().toUpperCase().substring(0, 12).toStdString();
+    sampleStore.push_back(sd);
+    samplePath[slot] = f.getFullPathName();
+    engine->slot[slot].store(sd.get(), std::memory_order_release);
+    return slot;
+}
+
+juce::String HzProcessor::slotName(int slot) const
+{
+    if (slot <= 0) return "OFF";
+    if (slot <= NBUILTIN) return BUILTIN_NAME[slot - 1];
+    if (samplePath[slot].isEmpty()) return "EMPTY";
+    return juce::File(samplePath[slot]).getFileNameWithoutExtension().toUpperCase().substring(0, 12);
+}
+
+/* ------------------------------------------------------------------------------------------ the state */
+namespace
+{
+juce::String blob(const void *p, size_t n)
+{
+    juce::MemoryBlock mb(p, n);
+    return mb.toBase64Encoding();
+}
+bool unblob(const juce::String &s, void *p, size_t n)
+{
+    juce::MemoryBlock mb;
+    if (!mb.fromBase64Encoding(s) || mb.getSize() != n) return false;
+    std::memcpy(p, mb.getData(), n);
+    return true;
+}
+} // namespace
+
+juce::ValueTree HzProcessor::projectTree() const
+{
+    juce::ValueTree t("HERZRASEN");
+    t.setProperty("format", 1, nullptr);
+    juce::ValueTree ps("PARAMS");
+    for (int p = 0; p < numParams(); ++p) ps.setProperty(hz::params()[(size_t)p].id, (double)value(p), nullptr);
+    t.addChild(ps, -1, nullptr);
+    {
+        const juce::SpinLock::ScopedLockType l(lock);
+        juce::ValueTree pt("PATTERNS");
+        for (int i = 0; i < NPAT; ++i)
+            if (!pats[(size_t)i].empty()) {
+                juce::ValueTree c("P");
+                c.setProperty("i", i, nullptr);
+                c.setProperty("d", blob(&pats[(size_t)i], sizeof(Pattern)), nullptr);
+                pt.addChild(c, -1, nullptr);
+            }
+        t.addChild(pt, -1, nullptr);
+        juce::ValueTree pl("POOL");
+        for (int i = 0; i < NPOOL; ++i)
+            if (poolUi[i].used) {
+                juce::ValueTree c("S");
+                c.setProperty("i", i, nullptr);
+                c.setProperty("d", blob(&poolUi[i], sizeof(PoolSound)), nullptr);
+                pl.addChild(c, -1, nullptr);
+            }
+        t.addChild(pl, -1, nullptr);
+        juce::StringArray ch;
+        for (int c : chain) ch.add(juce::String(c));
+        t.setProperty("chain", ch.joinIntoString(","), nullptr);
+    }
+    t.setProperty("scenes", blob(scene, sizeof scene), nullptr);
+    t.setProperty("perf", blob(perf, sizeof perf), nullptr);
+    juce::ValueTree sm("SAMPLES");
+    for (int i = 0; i < NSLOT; ++i)
+        if (samplePath[i].isNotEmpty()) {
+            juce::ValueTree c("F");
+            c.setProperty("i", i, nullptr);
+            c.setProperty("path", samplePath[i], nullptr);
+            sm.addChild(c, -1, nullptr);
+        }
+    t.addChild(sm, -1, nullptr);
+    t.setProperty("pat", curPat.load(), nullptr);
+    t.setProperty("mode", changeMode.load(), nullptr);
+    t.setProperty("daw", dawMode.load(), nullptr);
+    if (auto *sep = apvts.getParameter("sep_outs")) t.setProperty("sep", sep->getValue(), nullptr);
+    return t;
+}
+
+void HzProcessor::loadProject(const juce::ValueTree &t)
+{
+    if (!t.hasType("HERZRASEN")) return;
+    auto ps = t.getChildWithName("PARAMS");
+    for (int p = 0; p < numParams(); ++p) {
+        const auto &d = hz::params()[(size_t)p];
+        setValue(p, ps.hasProperty(d.id) ? (float)(double)ps.getProperty(d.id) : d.def);
+    }
+    {
+        const juce::SpinLock::ScopedLockType l(lock);
+        for (auto &p : pats) p.clear();
+        for (auto c : t.getChildWithName("PATTERNS"))
+            unblob(c.getProperty("d").toString(), &pats[(size_t)juce::jlimit(0, NPAT - 1, (int)c.getProperty("i"))], sizeof(Pattern));
+        for (auto &s : poolUi) s = PoolSound();
+        for (auto c : t.getChildWithName("POOL"))
+            unblob(c.getProperty("d").toString(), &poolUi[juce::jlimit(0, NPOOL - 1, (int)c.getProperty("i"))], sizeof(PoolSound));
+        chain.clear();
+        for (auto &s : juce::StringArray::fromTokens(t.getProperty("chain").toString(), ",", ""))
+            if (s.isNotEmpty()) chain.push_back(juce::jlimit(0, NPAT - 1, s.getIntValue()));
+    }
+    if (!unblob(t.getProperty("scenes").toString(), scene, sizeof scene))
+        for (auto &s : scene) for (auto &tr_ : s) for (float &x : tr_) x = NaNf;
+    if (!unblob(t.getProperty("perf").toString(), perf, sizeof perf)) std::memset(perf, 0, sizeof perf);
+    for (int i = 1 + NBUILTIN; i < NSLOT; ++i) { samplePath[i] = {}; engine->slot[i].store(nullptr); }
+    for (auto c : t.getChildWithName("SAMPLES")) {
+        const int i = (int)c.getProperty("i");
+        const juce::File f(c.getProperty("path").toString());
+        if (loadSample(f, i) < 0) samplePath[juce::jlimit(0, NSLOT - 1, i)] = f.getFullPathName();   /* (gone: the path kept) */
+    }
+    curPat.store(juce::jlimit(0, NPAT - 1, (int)t.getProperty("pat", 0)));
+    changeMode.store((int)t.getProperty("mode", 0));
+    dawMode.store((bool)t.getProperty("daw", false));
+    if (auto *sep = apvts.getParameter("sep_outs")) sep->setValueNotifyingHost((float)(double)t.getProperty("sep", 0.0));
+    ++patVersion;
+    ++poolVersion;
+    storeKit();
+}
+
+void HzProcessor::getStateInformation(juce::MemoryBlock &destData)
+{
+    auto t = projectTree();
+    t.setProperty("ui", (double)uiScale.load(), nullptr);
+    t.setProperty("uiSet", uiScaleSet.load(), nullptr);
+    t.setProperty("sel", selTrack.load(), nullptr);
+    t.setProperty("preset", currentPreset.load(), nullptr);
+    if (auto xml = t.createXml()) copyXmlToBinary(*xml, destData);
+}
+
+void HzProcessor::setStateInformation(const void *data, int sizeInBytes)
+{
+    if (auto xml = getXmlFromBinary(data, sizeInBytes)) {
+        auto t = juce::ValueTree::fromXml(*xml);
+        loadProject(t);
+        uiScale.store((float)(double)t.getProperty("ui", 0.7));
+        uiScaleSet.store((bool)t.getProperty("uiSet", false));
+        selTrack.store(juce::jlimit(0, NTR - 1, (int)t.getProperty("sel", 0)));
+        currentPreset.store((int)t.getProperty("preset", 0));
+    }
+}
+
+/* ------------------------------------------------------------------------------------------ the presets */
+juce::File HzProcessor::presetFolder()
+{
+    return juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("HERZRASEN").getChildFile("Presets");
+}
+
+void HzProcessor::loadUserPresets()
+{
+    userPresets.clear();
+    auto dir = presetFolder();
+    if (!dir.isDirectory()) return;
+    auto files = dir.findChildFiles(juce::File::findFiles, false, "*.hzproj");
+    files.sort();
+    for (auto &f : files) userPresets.push_back({f.getFileNameWithoutExtension(), f});
+}
+
+int HzProcessor::savePreset(const juce::String &name)
+{
+    auto dir = presetFolder();
+    dir.createDirectory();
+    auto f = dir.getChildFile(juce::File::createLegalFileName(name) + ".hzproj");
+    auto xml = projectTree().createXml();
+    if (xml == nullptr || !xml->writeTo(f)) return -1;
+    storeKit();
+    loadUserPresets();
+    for (size_t i = 0; i < userPresets.size(); ++i)
+        if (userPresets[i].file == f) { currentPreset.store(numFactory() + (int)i); return currentPreset.load(); }
+    return -1;
+}
+
+int HzProcessor::getNumPrograms() { return numFactory() + (int)userPresets.size(); }
+
+const juce::String HzProcessor::getProgramName(int index)
+{
+    static const char *const F[] = {"INIT", "HERZSCHLAG", "KAMMERFLIMMERN", "STOLPERHERZ"};
+    if (index < numFactory()) return F[index];
+    const int u = index - numFactory();
+    return u < (int)userPresets.size() ? userPresets[(size_t)u].name : juce::String();
+}
+
+void HzProcessor::setCurrentProgram(int index)
+{
+    if (index < 0 || index >= getNumPrograms()) return;
+    currentPreset.store(index);
+    if (index < numFactory()) { factoryProject(index); storeKit(); return; }
+    if (auto xml = juce::XmlDocument::parse(userPresets[(size_t)(index - numFactory())].file))
+        loadProject(juce::ValueTree::fromXml(*xml));
+}
+
+
+juce::AudioProcessor *JUCE_CALLTYPE createPluginFilter() { return new HzProcessor(); }
