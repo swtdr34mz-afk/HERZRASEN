@@ -171,7 +171,12 @@ HzEditor::HzEditor(HzProcessor &p) : AudioProcessorEditor(p), proc(p), panel(p)
     addAndMakeVisible(holder);
     holder.addAndMakeVisible(panel);
     holder.addChildComponent(studio);
-    bar.onStudio = [this] { studio.setVisible(bar.studio); panel.setVisible(!bar.studio); if (!bar.studio) panel.grabKeyboardFocus(); };
+    studio.onKey = [this](const juce::KeyPress &k) { return panel.keyPressed(k); };
+    bar.onStudio = [this] {
+        studio.setVisible(bar.studio);
+        panel.setVisible(!bar.studio);
+        if (bar.studio) studio.grabKeyboardFocus(); else panel.grabKeyboardFocus();
+    };
     if (std::getenv("HZ_STUDIO") != nullptr) { bar.studio = true; bar.onStudio(); }   /* (the snapshot tool's) */
     zoom = std::make_unique<szoom::Driver>(holder, panel, (float)hzui::Panel::W, (float)hzui::Panel::H, juce::Colour(0xffa8161a),
                                            juce::Colour(0xff0b0a12), &panel.sharp);

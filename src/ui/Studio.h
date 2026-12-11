@@ -16,6 +16,9 @@ public:
     void mouseDown(const juce::MouseEvent &) override;
     void mouseDrag(const juce::MouseEvent &) override;
     void mouseUp(const juce::MouseEvent &) override;
+    /* the keys work here as on the panel (SPACE play/stop, the pads, undo ...) */
+    std::function<bool(const juce::KeyPress &)> onKey;
+    bool keyPressed(const juce::KeyPress &k) override { return onKey && onKey(k); }
     void visibilityChanged() override { if (isVisible()) startTimerHz(30); else stopTimer(); }
 
 private:

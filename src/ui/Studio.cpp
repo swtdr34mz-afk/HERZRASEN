@@ -23,7 +23,11 @@ juce::Rectangle<float> mutateR(int t) { return {NAME_X + (float)t * 60.0f, BOT +
 const juce::Rectangle<float> KITSAVE(1250.0f, BOT + 82.0f, 150.0f, 30.0f), KITLOAD(1410.0f, BOT + 82.0f, 150.0f, 30.0f);
 } // namespace
 
-Studio::Studio(HzProcessor &p) : proc(p) { setSize(Panel::W, Panel::H); }
+Studio::Studio(HzProcessor &p) : proc(p)
+{
+    setSize(Panel::W, Panel::H);
+    setWantsKeyboardFocus(true);
+}
 
 int Studio::knobParam(int t, int k) const { return k < 2 ? pidx(t, TP_SRC0 + k) : pidx(t, KTP[k - 2]); }
 
