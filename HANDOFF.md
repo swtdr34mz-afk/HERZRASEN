@@ -11,7 +11,7 @@
 - Manual/Tooltips: tools/manual.py -> src/ManualText.h, src/TipsText.h; Homepage-Manual in tools/manuals/content.py (M['herzrasen']).
 
 ## Offene Punkte (Update 1.1, nächste Woche)
-- 11.12. abends eingebaut: Analog-Teil (AGE), STUDIO-Ansicht, KIT MORPH, MUTATE, Kit-Dateien, Undo, Tastatur, CC 16-23, MIDI-Drag, WAV-Drop, Lock-Malen, neues Panel. Noch offen aus der Ideenliste: Bridged-T-Resonator für BD/Toms (als neue Maschinen ANS ENDE der Liste, sonst verschieben sich gespeicherte Maschinen-Indizes), Resampling, Sample-Chains, MIDI-Spuren.
+- 11.12. abends eingebaut: Analog-Teil (AGE), STUDIO-Ansicht, KIT MORPH, MUTATE, Kit-Dateien, Undo, Tastatur, CC 16-23, MIDI-Drag, WAV-Drop, Lock-Malen, neues Panel. Bridged-T drin (BD/XT T-BRIDGE). Noch offen: Resampling, Sample-Chains, MIDI-Spuren.
 - Manual-Abgleich 11.12.: Slide, Trig Mute, Swing-Trigs, Step-Rec, Fixed Velocity, Click, Quantize sind drin. Fehlt noch: Song-Modus, Sampling vom Eingang, Sound-Browser/Manager mit Umbenennen, Step-Rec per MIDI, Homepage-Manual (content.py) um diese Punkte ergänzen.
 - MIDI-Spuren, Multi-Map, internes Resampling, Sample-Chains, Song-Modus (Edit Song zeigt "next update"), Live-Recording von Trig-Bedingungen.
 - Transient-Auto-Chop (Slicing ist jetzt nur Raster).
