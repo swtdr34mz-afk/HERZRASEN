@@ -452,6 +452,90 @@ struct Panel::Pad : juce::Component
         g.addTransform(seat(seed, getLocalBounds().toFloat().getCentre()));
         g.drawImage(img[state], getLocalBounds().toFloat().withSizeKeepingCentre((float)img[state].getWidth() / imgScale[state],
                                                                                   (float)img[state].getHeight() / imgScale[state]));
+        /* years of fingers: drawn once per size, the same on every state */
+        if (dfui::stale(wear, wearScale, density)) {
+            const float sc = dfui::madeAt(wear, wearScale, density);
+            wear = makeWear(sc);
+            wearScale = sc;
+        }
+        g.drawImage(wear, getLocalBounds().toFloat());
+    }
+    juce::Image wear;
+    float wearScale = 0.0f;
+    /* the silicone where the fingers land: polished smooth (a soft sheen), a thumb's print or two, a grey film of skin
+       grease, grime pressed into the rim and the corners, a few specks - each pad its own, the busy ones (the kick,
+       the snare, the hats) worn the most */
+    juce::Image makeWear(float sc)
+    {
+        const auto lb = getLocalBounds().toFloat();
+        juce::Image im(juce::Image::ARGB, juce::jmax(1, (int)std::ceil(lb.getWidth() * sc)), juce::jmax(1, (int)std::ceil(lb.getHeight() * sc)), true);
+        juce::Graphics g(im);
+        g.addTransform(juce::AffineTransform::scale(sc));
+        const float cs = L::PAD - 18.0f;
+        const auto cap = juce::Rectangle<float>(cs, cs).withCentre(lb.getCentre());
+        juce::Path capP;
+        capP.addRoundedRectangle(cap, 4.5f);
+        g.reduceClipRegion(capP);
+        juce::Random r((juce::int64)seed * 7919 + 13);
+        const float use = index == 0 || index == 1 || index == 8 ? 1.0f : (index == 9 || index == 3 ? 0.75f : 0.45f + 0.3f * r.nextFloat());
+        const juce::Colour wh = juce::Colours::white, bk = juce::Colours::black;
+        /* where the fingers land: a little below and off the middle */
+        const juce::Point<float> hit(cap.getCentreX() + (r.nextFloat() - 0.5f) * cs * 0.22f, cap.getCentreY() + cs * (0.05f + 0.12f * r.nextFloat()));
+        /* the grease film: a soft milky patch, the polished sheen in it */
+        {
+            const float rr = cs * (0.34f + 0.1f * use);
+            juce::ColourGradient gf(juce::Colour(0xffc9d2d6).withAlpha(0.17f * use), hit.x, hit.y, juce::Colour(0xffc9d2d6).withAlpha(0.0f), hit.x + rr, hit.y, true);
+            g.setGradientFill(gf);
+            g.fillEllipse(hit.x - rr, hit.y - rr * 0.85f, rr * 2.0f, rr * 1.7f);
+            const juce::Point<float> sh(hit.x - cs * 0.08f, hit.y - cs * 0.1f);
+            juce::ColourGradient sg(wh.withAlpha(0.07f * use), sh.x, sh.y, wh.withAlpha(0.0f), sh.x + rr * 0.6f, sh.y, true);
+            g.setGradientFill(sg);
+            g.fillEllipse(sh.x - rr * 0.6f, sh.y - rr * 0.45f, rr * 1.2f, rr * 0.9f);
+        }
+        /* a duller, greyer haze where skin has rubbed for years (dirt worked into the silicone) */
+        for (int k = 0; k < 5; ++k) {
+            const juce::Point<float> c(hit.x + (r.nextFloat() - 0.5f) * cs * 0.45f, hit.y + (r.nextFloat() - 0.5f) * cs * 0.4f);
+            const float rr = cs * (0.08f + 0.12f * r.nextFloat());
+            g.setGradientFill(juce::ColourGradient(juce::Colour(0xff3a3c3c).withAlpha(0.07f * use), c.x, c.y, juce::Colour(0x003a3c3c), c.x + rr, c.y, true));
+            g.fillEllipse(c.x - rr, c.y - rr * 0.8f, rr * 2.0f, rr * 1.6f);
+        }
+        /* thumb prints: whorls of fine ridges, broken, faint */
+        const int prints = use > 0.7f ? 2 : 1;
+        for (int pI = 0; pI < prints; ++pI) {
+            const juce::Point<float> c(hit.x + (r.nextFloat() - 0.5f) * cs * 0.3f, hit.y + (r.nextFloat() - 0.5f) * cs * 0.25f);
+            const float rx = cs * (0.15f + 0.05f * r.nextFloat()), ry = rx * 1.3f, ang = (r.nextFloat() - 0.5f) * 1.2f;
+            g.saveState();
+            g.addTransform(juce::AffineTransform::rotation(ang, c.x, c.y));
+            for (int k = 1; k < 14; ++k) {
+                const float t = (float)k / 14.0f;
+                juce::Path ridge;
+                const float a0 = r.nextFloat() * 6.283f, span = 2.0f + 3.5f * r.nextFloat();
+                ridge.addCentredArc(c.x, c.y + t * ry * 0.15f, rx * t, ry * t, 0.0f, a0, a0 + span, true);
+                g.setColour((k & 1 ? wh : bk).withAlpha((0.06f + 0.05f * r.nextFloat()) * use * (1.0f - t * 0.6f)));
+                g.strokePath(ridge, juce::PathStrokeType(0.45f));
+            }
+            g.restoreState();
+        }
+        /* grime in the rim and the corners: grey-brown, blotchy, more at the bottom */
+        for (int k = 0; k < 70; ++k) {
+            const float side = r.nextFloat();
+            juce::Point<float> q;
+            const float u = r.nextFloat();
+            if (side < 0.35f) q = {cap.getX() + u * cs, cap.getBottom() - 1.0f - r.nextFloat() * 2.5f};
+            else if (side < 0.55f) q = {cap.getX() + u * cs, cap.getY() + 0.8f + r.nextFloat() * 1.5f};
+            else if (side < 0.78f) q = {cap.getX() + 0.8f + r.nextFloat() * 2.0f, cap.getY() + u * cs};
+            else q = {cap.getRight() - 0.8f - r.nextFloat() * 2.0f, cap.getY() + u * cs};
+            const float sz = 1.0f + 2.5f * r.nextFloat();
+            g.setColour(juce::Colour(0xff2a2420).withAlpha((0.08f + 0.12f * r.nextFloat()) * (0.5f + 0.5f * use)));
+            g.fillEllipse(q.x - sz * 0.5f, q.y - sz * 0.5f, sz, sz * 0.7f);
+        }
+        /* specks and a fibre */
+        for (int k = 0; k < 7; ++k) {
+            const float x = cap.getX() + r.nextFloat() * cs, y = cap.getY() + r.nextFloat() * cs, sz = 0.4f + 0.7f * r.nextFloat();
+            g.setColour((r.nextBool() ? juce::Colour(0xff1c1814) : juce::Colour(0xffd8d4cc)).withAlpha(0.25f + 0.25f * r.nextFloat()));
+            g.fillEllipse(x, y, sz, sz);
+        }
+        return im;
     }
     void setState(int s) { if (s != state) { state = s; repaint(); } }
     void mouseDown(const juce::MouseEvent &e) override
