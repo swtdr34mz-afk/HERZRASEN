@@ -11,6 +11,7 @@
 - Manual/Tooltips: tools/manual.py -> src/ManualText.h, src/TipsText.h; Homepage-Manual in tools/manuals/content.py (M['herzrasen']).
 
 ## Offene Punkte (Update 1.1, nächste Woche)
+- Manual-Abgleich 11.12.: Slide, Trig Mute, Swing-Trigs, Step-Rec, Fixed Velocity, Click, Quantize sind drin. Fehlt noch: Song-Modus, Sampling vom Eingang, Sound-Browser/Manager mit Umbenennen, Step-Rec per MIDI, Homepage-Manual (content.py) um diese Punkte ergänzen.
 - MIDI-Spuren, Multi-Map, internes Resampling, Sample-Chains, Song-Modus (Edit Song zeigt "next update"), Live-Recording von Trig-Bedingungen.
 - Transient-Auto-Chop (Slicing ist jetzt nur Raster).
 - Section Zoom: keine Sektionen (Panel ist ein Instrument); ggf. später.
