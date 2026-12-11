@@ -1,7 +1,9 @@
 # Changes
 
 ## Unreleased
-- [major] HERZRASEN 1.0: a twelve-track drum computer and sampler in the spirit of the Elektron Analog Rytm MKII
+
+## 0.0.0
+- HERZRASEN 1.0: a twelve-track drum computer and sampler in the spirit of the Elektron Analog Rytm MKII
 - The engine: twelve tracks on eight voices, 33 machines, the sample layer, filter, overdrive, amp envelope, LFO
 - The FX track: delay, reverb, distortion, compressor, FX LFO
 - Beyond the original: a second LFO per track (it can reach another track), a clean HP/LP pair before or after the filter, sample-rate reduction, a second sample per track, SPLIT voices (paired tracks no longer cut each other)
@@ -22,3 +24,4 @@
 - KIT MORPH (fade between two kits), MUTATE per track, kits as files to share
 - Undo / redo, the computer keyboard as pads and keys, CC 16-23 for the encoders on any page, a pattern dragged out as MIDI, a WAV dropped on a pad, locks painted across steps
 - A new face: fine matte plastic, the case's edge and screws, one light for every part, glass over the screen, worn pads
+
