@@ -83,7 +83,7 @@ inline float click(Voice &v, int ei, float amt, float hz)
     return s;
 }
 /* each machine's level at its defaults, evened out (measured: tools/levels) */
-const float MACH_GAIN[NMACH] = {0.87f, 0.681f, 0.968f, 0.96f, 0.93f, 0.91f, 0.588f, 0.926f, 0.733f, 0.921f, 0.87f, 0.53f, 0.696f, 0.846f, 0.649f, 0.923f, 0.912f, 1.455f, 1.06f, 1.584f, 1.056f, 0.739f, 0.619f, 0.281f, 0.265f, 0.851f, 0.468f, 0.508f, 1.271f, 1.931f, 2.0f, 1.18f, 0.81f, 0.0f};
+const float MACH_GAIN[NMACH] = {0.87f, 0.681f, 0.968f, 0.96f, 0.93f, 0.91f, 0.588f, 0.926f, 0.733f, 0.921f, 0.87f, 0.53f, 0.696f, 0.846f, 0.649f, 0.923f, 0.912f, 1.455f, 1.06f, 1.584f, 1.056f, 0.739f, 0.619f, 0.281f, 0.265f, 0.851f, 0.468f, 0.508f, 1.271f, 1.931f, 2.0f, 1.85f, 1.17f, 1.18f, 0.81f, 0.0f};
 } // namespace
 
 void Engine::machineSetup(Voice &v, const float *k)
@@ -233,6 +233,18 @@ void Engine::machineSetup(Voice &v, const float *k)
         c[3] = k[3]; c[4] = k[4]; c[7] = k[7];
         c[8] = co(0.03f, sr); c[9] = svfG(c[0] * 4.0f, sr);
         break;
+    case M_BD_TBRIDGE: case M_XT_TBRIDGE: {
+        /* the bridged-T: a resonator struck by a short pulse; its ring is the drum, a sweep bends it down */
+        const bool bd = v.mach == M_BD_TBRIDGE;
+        const float base = bd ? 50.0f : (v.track == T_LT ? 90.0f : (v.track == T_MT ? 128.0f : (v.track == T_HT ? 180.0f : 115.0f)));
+        c[0] = tuneF(k[0], base) * P;
+        c[1] = (0.04f + decT(k[1]) * (bd ? 1.1f : 0.8f)) * D;    /* the ring's decay (s) */
+        c[2] = k[2] * (bd ? 2.5f : 1.2f);                            /* the sweep's depth */
+        c[3] = co(0.003f + 0.09f * k[3] * k[3], sr);                /* and its time */
+        c[4] = 0.00025f + 0.004f * (1.0f - k[4]);                   /* the pulse: short is bright */
+        c[5] = k[5]; c[6] = k[6]; c[7] = k[7];
+        break;
+    }
     case M_XT_CLASSIC: {
         const float base = v.track == T_LT ? 95.0f : (v.track == T_MT ? 135.0f : (v.track == T_HT ? 190.0f : 120.0f));
         c[0] = tuneF(k[0], base) * P;
@@ -525,6 +537,20 @@ float Engine::machineTick(Voice &v, const float *k)
         e[2] *= c[2];
         v.f1.tick(v.noise(), c[9], 1.0f, lp, bp, hp);
         out = (sinp(v.ph[0]) * e[2] + bp * c[4] * e[2] * 0.8f + click(v, 3, c[3] * 0.6f, 2200.0f)) * c[7] * 1.1f;
+        break;
+    }
+    case M_BD_TBRIDGE: case M_XT_TBRIDGE: {
+        const float f = std::min(c[0] * (1.0f + c[2] * e[0]), sr * 0.4f);
+        e[0] *= c[3];
+        const float w = TWO_PI * f;
+        const float g = std::tan(3.14159265f * f / sr);
+        const float kq = std::min(std::max(2.0f / (w * c[1]), 0.0004f), 1.8f);
+        /* the strike: a short falling pulse, a breath of noise for the click */
+        float in = v.t < c[4] ? (1.0f - v.t / c[4]) : 0.0f;
+        if (v.t < 0.0025f) in += c[5] * 0.5f * v.noise();
+        v.f1.tick(in * w * 0.9f / sr * 40.0f, g, kq, lp, bp, hp);
+        const float dr = 1.0f + 5.0f * c[6];
+        out = std::tanh(bp * dr) / std::tanh(dr) * c[7] * 1.05f;
         break;
     }
     case M_XT_CLASSIC: {

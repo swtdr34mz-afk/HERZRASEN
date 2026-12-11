@@ -22,6 +22,7 @@ const char *const MACH_NAME[NMACH] = {
     "CH CLASSIC", "CH METALLIC", "OH CLASSIC", "OH METALLIC", "HH BASIC", "HH LAB",
     "CY CLASSIC", "CY METALLIC", "CY RIDE", "CB CLASSIC", "CB METALLIC",
     "SY DUAL VCO", "SY CHIP", "SY RAW",
+    "BD T-BRIDGE", "XT T-BRIDGE",
     "UT NOISE", "UT IMPULSE", "DISABLE"};
 
 const char *const MACH_KNOB[NMACH][8] = {
@@ -56,6 +57,8 @@ const char *const MACH_KNOB[NMACH][8] = {
     {"TUN", "DET", "DC1", "DC2", "CFG", "BND", "BAL", "LEV"},   /* SY DUAL VCO */
     {"TUN", "DEC", "OF2", "OF3", "OF4", "WAV", "SPD", "LEV"},   /* SY CHIP */
     {"TUN", "DEC", "DET", "NLV", "WV1", "WV2", "BAL", "LEV"},   /* SY RAW */
+    {"TUN", "DEC", "SWP", "SWT", "TON", "CLK", "DRV", "LEV"},   /* BD T-BRIDGE */
+    {"TUN", "DEC", "SWP", "SWT", "TON", "CLK", "DRV", "LEV"},   /* XT T-BRIDGE */
     {"LPF", "LPQ", "ATK", "DEC", "HPF", "SWD", "SWT", "LEV"},   /* UT NOISE */
     {"ATK", "DEC", "POL", "", "", "", "", "LEV"},               /* UT IMPULSE */
     {"", "", "", "", "", "", "", ""},                           /* DISABLE */
@@ -93,6 +96,8 @@ const float MACH_DEF[NMACH][8] = {
     {0.5f, 0.55f, 0.4f, 0.35f, 0.0f, 0.5f, 0.5f, 0.6f},
     {0.5f, 0.4f, 0.5f, 0.5f, 0.5f, 0.0f, 0.4f, 0.55f},
     {0.5f, 0.4f, 0.55f, 0.0f, 0.0f, 0.4f, 0.5f, 0.6f},
+    {0.5f, 0.45f, 0.3f, 0.3f, 0.5f, 0.25f, 0.2f, 0.8f},
+    {0.5f, 0.4f, 0.35f, 0.3f, 0.55f, 0.2f, 0.15f, 0.8f},
     {0.75f, 0.2f, 0.0f, 0.4f, 0.0f, 0.5f, 0.3f, 0.6f},
     {0.0f, 0.3f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.7f},
     {0, 0, 0, 0, 0, 0, 0, 0},
@@ -127,13 +132,13 @@ const std::vector<int> &machinesFor(int track)
         auto range = [](std::vector<int> &v, int a, int b) { for (int m = a; m <= b; ++m) v.push_back(m); };
         auto tail = [](std::vector<int> &v) { v.push_back(M_UT_NOISE); v.push_back(M_UT_IMPULSE); v.push_back(M_DISABLE); };
         auto sy = [&](std::vector<int> &v) { range(v, M_SY_DUAL_VCO, M_SY_RAW); };
-        range(lists[T_BD], M_BD_HARD, M_BD_ACOUSTIC); range(lists[T_BD], M_SD_HARD, M_SD_ACOUSTIC); sy(lists[T_BD]);
-        range(lists[T_SD], M_SD_HARD, M_SD_ACOUSTIC); range(lists[T_SD], M_BD_HARD, M_BD_ACOUSTIC); sy(lists[T_SD]);
+        range(lists[T_BD], M_BD_HARD, M_BD_ACOUSTIC); lists[T_BD].push_back(M_BD_TBRIDGE); range(lists[T_BD], M_SD_HARD, M_SD_ACOUSTIC); sy(lists[T_BD]);
+        range(lists[T_SD], M_SD_HARD, M_SD_ACOUSTIC); range(lists[T_SD], M_BD_HARD, M_BD_ACOUSTIC); lists[T_SD].push_back(M_BD_TBRIDGE); sy(lists[T_SD]);
         range(lists[T_RS], M_RS_HARD, M_RS_CLASSIC); sy(lists[T_RS]); range(lists[T_RS], M_BD_HARD, M_SD_ACOUSTIC);
         lists[T_RS].push_back(M_CP_CLASSIC);
         lists[T_CP].push_back(M_CP_CLASSIC); sy(lists[T_CP]); range(lists[T_CP], M_BD_HARD, M_RS_CLASSIC);
-        lists[T_BT].push_back(M_BT_CLASSIC);
-        for (int t : {T_LT, T_MT, T_HT}) lists[t].push_back(M_XT_CLASSIC);
+        lists[T_BT].push_back(M_BT_CLASSIC); lists[T_BT].push_back(M_XT_TBRIDGE);
+        for (int t : {T_LT, T_MT, T_HT}) { lists[t].push_back(M_XT_CLASSIC); lists[t].push_back(M_XT_TBRIDGE); }
         for (int m : {M_CH_CLASSIC, M_CH_METALLIC, M_HH_BASIC, M_HH_LAB, M_OH_CLASSIC, M_OH_METALLIC}) lists[T_CH].push_back(m);
         for (int m : {M_OH_CLASSIC, M_OH_METALLIC, M_HH_BASIC, M_HH_LAB, M_CH_CLASSIC, M_CH_METALLIC}) lists[T_OH].push_back(m);
         for (int m : {M_CY_CLASSIC, M_CY_METALLIC, M_CY_RIDE, M_CB_CLASSIC, M_CB_METALLIC}) lists[T_CY].push_back(m);

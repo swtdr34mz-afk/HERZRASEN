@@ -14,6 +14,7 @@
 - Parameter slide, trig mute and swing trigs (FUNC + E / G / H on a held step)
 - Step recording (REC, then STOP), fixed velocity, a click track, live recording with micro timing or quantized
 - The analog part: every voice with its own parts and slow drift, a warm-up, anti-aliased VCA saturation, supply sag, crosstalk and hiss (AGE in SETUP 2); an accent drives the whole voice
+- BD T-BRIDGE and XT T-BRIDGE: kick and toms from a struck bridged-T resonator, the classic analog circuit
 - STUDIO view: all twelve tracks as rows of steps with velocity, accent, locks and mutes, a strip of the main knobs per track
 - KIT MORPH (fade between two kits), MUTATE per track, kits as files to share
 - Undo / redo, the computer keyboard as pads and keys, CC 16-23 for the encoders on any page, a pattern dragged out as MIDI, a WAV dropped on a pad, locks painted across steps

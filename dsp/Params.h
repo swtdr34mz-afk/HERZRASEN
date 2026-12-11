@@ -30,6 +30,7 @@ enum Machine {
     M_CH_CLASSIC, M_CH_METALLIC, M_OH_CLASSIC, M_OH_METALLIC, M_HH_BASIC, M_HH_LAB,
     M_CY_CLASSIC, M_CY_METALLIC, M_CY_RIDE, M_CB_CLASSIC, M_CB_METALLIC,
     M_SY_DUAL_VCO, M_SY_CHIP, M_SY_RAW,
+    M_BD_TBRIDGE, M_XT_TBRIDGE,          /* a struck bridged-T resonator, like the 808's and 909's kick and toms */
     M_UT_NOISE, M_UT_IMPULSE, M_DISABLE,
     NMACH
 };
