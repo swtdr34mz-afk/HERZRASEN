@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <cstdio>
 #include <limits>
 
 namespace hz
@@ -11,12 +12,57 @@ namespace hz
 const uint8_t PCT_VALUES[21] = {1, 2, 4, 6, 9, 13, 19, 25, 33, 41, 50, 59, 67, 75, 81, 87, 91, 94, 96, 98, 99};
 const float SPEED_VALUES[7] = {0.125f, 0.25f, 0.5f, 0.75f, 1.0f, 1.5f, 2.0f};
 const uint8_t RTR_RATES[17] = {1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24, 32, 40, 48, 64, 80};
+const char *const COND_NAME[NCOND] = {"---", "%", "FILL", "!FILL", "PRE", "!PRE", "NEI", "!NEI", "1ST", "!1ST", "A:B",
+                                      "FIL%", ">=", "<"};
+
+std::string condText(uint8_t cond, uint8_t a, uint8_t b)
+{
+    char t[16];
+    switch (cond) {
+    case C_PCT: std::snprintf(t, sizeof t, "%d%%", PCT_VALUES[std::min<int>(a, 20)]); return t;
+    case C_FILLPCT: std::snprintf(t, sizeof t, "F%d%%", PCT_VALUES[std::min<int>(a, 20)]); return t;
+    case C_AB: std::snprintf(t, sizeof t, "%d:%d", std::max(1, (int)a), std::max(2, (int)b)); return t;
+    case C_GE: std::snprintf(t, sizeof t, ">=%d", std::max(1, (int)a)); return t;
+    case C_LT: std::snprintf(t, sizeof t, "<%d", std::max(1, (int)a)); return t;
+    default: return cond < NCOND ? COND_NAME[cond] : "---";
+    }
+}
+
+bool Pattern::empty() const
+{
+    for (const auto &ts : t)
+        for (const auto &s : ts.s) if (s.type != TRIG_NONE) return false;
+    return true;
+}
+
+void euclid(TrackSeq &ts, int pulses, int steps, int rotate)
+{
+    steps = std::max(1, std::min(steps, NSTEP));
+    pulses = std::max(0, std::min(pulses, steps));
+    ts.length = (uint8_t)steps;
+    for (int i = 0; i < steps; ++i) {
+        const int j = ((i - rotate) % steps + steps) % steps;
+        const bool on = pulses > 0 && (j * pulses) % steps < pulses;
+        Step &s = ts.s[i];
+        if (on && s.type == TRIG_NONE) s.type = TRIG_NOTE;
+        if (!on && s.type == TRIG_NOTE) s.type = TRIG_NONE;
+    }
+}
 
 namespace
 {
 constexpr float TWO_PI = 6.28318530718f;
 constexpr int CHUNK = 32, MAXBLOCK = 512;
 const float NaN = std::numeric_limits<float>::quiet_NaN();
+/* tanh without the aliasing: the slope of its antiderivative (log cosh) between this sample and the last */
+inline float logCosh(float x) { const float a = std::fabs(x); return a + std::log1p(std::exp(-2.0f * a)) - 0.69314718f; }
+inline float satAA(float x, float &prev)
+{
+    const float d = x - prev;
+    const float y = std::fabs(d) > 1.0e-4f ? (logCosh(x) - logCosh(prev)) / d : std::tanh(0.5f * (x + prev));
+    prev = x;
+    return y;
+}
 inline float clamp01(float x) { return x < 0.0f ? 0.0f : (x > 1.0f ? 1.0f : x); }
 inline float co(float tau, float sr) { return std::exp(-1.0f / (std::max(tau, 1.0e-5f) * sr)); }
 inline float envT(float x) { return x < 0.003f ? 0.0f : 0.001f * std::pow(4000.0f, x); }   /* 0 .. 4 s */
@@ -81,6 +127,7 @@ Engine::Engine()
         for (float &l : lockNow[t]) l = NaN;
     }
     for (auto &l : level) l.store(0.0f);
+    for (auto &tr : sceneVal) for (float &x : tr) x = NaN;
     evs.reserve(512);
 }
 
@@ -89,7 +136,8 @@ void Engine::prepare(float sampleRate)
     sr = sampleRate;
     uint32_t s = unitSeed;
     auto r = [&]() { s = s * 1664525u + 1013904223u; return (float)(int32_t)s * (1.0f / 2147483648.0f); };
-    for (int i = 0; i < NVOICE; ++i) {
+    for (int i = 0; i < NTR; ++i) { fired[i].store(-1); firedCount[i].store(0); }
+    for (int i = 0; i < NTR; ++i) {
         Voice &v = voice[i];
         v = Voice();
         v.sr = sr; v.dt = 1.0f / sr;
@@ -97,6 +145,9 @@ void Engine::prepare(float sampleRate)
         /* this unit's parts: a little off, each voice its own way */
         v.tolTune = 1.0f + 0.006f * r();
         v.tolDec = 1.0f + 0.05f * r();
+        v.tolCut = 1.0f + 0.04f * r();
+        v.tolLev = 1.0f + 0.05f * r();
+        v.tolSat = 1.0f + 0.25f * r();
         for (float &l : v.lock) l = NaN;
     }
     dlyL.assign((size_t)(sr * 8.5f), 0.0f);
@@ -154,6 +205,9 @@ bool Engine::condTrue(int track, const Step &s, long k)
         r = (int)(loop % b) == a - 1;
         break;
     }
+    case C_FILLPCT: r = fill.load() && rand01() * 100.0f < (float)PCT_VALUES[std::min<int>(s.condA, 20)]; break;
+    case C_GE: r = loop >= std::max(1, (int)s.condA) - 1; break;
+    case C_LT: r = loop < std::max(1, (int)s.condA) - 1; break;
     default: self = s.cond != C_NONE; break;
     }
     if (self && s.cond != C_NONE) lastCond[track] = r;
@@ -188,7 +242,7 @@ void Engine::schedule(int n, const Transport &tr)
             const Step &s = ts.s[i];
             if (s.type == TRIG_NONE) continue;
             double tm = (double)k * stepLen + (double)s.micro / 24.0 * stepLen;
-            if (k & 1) tm += (swing - 0.5) * 2.0 * stepLen;
+            if ((k & 1) && s.swing) tm += (swing - 0.5) * 2.0 * stepLen;
             if (tm >= p0 && tm < p1) {
                 evs.push_back({(int)((tm - p0) / bps), t, i, k, 1.0f, false});
             }
@@ -221,12 +275,15 @@ void Engine::fire(int track, int stepI, long k, float curve, bool retrig)
         rtOk[track] = ok; rtK[track] = k;
         if (!ok) return;
     }
+    if (s.mute) return;   /* TRIG MUTE */
+    if (!retrig) { fired[track].store(stepI); firedCount[track].fetch_add(1); }
     if (s.type == TRIG_LOCK) {
         /* a trigless lock: the sound that plays changes, nothing new starts */
         for (float &l : lockNow[track]) l = NaN;
         for (const auto &l : s.lock) if (l.p < NLOCKABLE) lockNow[track][l.p] = l.v;
-        Voice &v = voice[TR_VOICE[track]];
+        Voice &v = voice[voiceOf(track)];
         if (v.active && v.track == track) std::memcpy(v.lock, lockNow[track], sizeof v.lock);
+        if (s.slide && !retrig) startSlide(track, stepI);
         return;
     }
     float vel = s.vel == 255 ? tp(track, TP_T_VEL) : (float)s.vel / 127.0f;
@@ -237,6 +294,42 @@ void Engine::fire(int track, int stepI, long k, float curve, bool retrig)
     const double stepLen = 0.25 / SPEED_VALUES[std::min<int>(pat.t[track].speed, 6)];
     const float lenSec = (float)(0.125 * std::pow(2.0, lenIdx * 10.0) * stepLen * 60.0 / lastBpm);
     trigger(track, vel, note, lenSec, &s);
+    if (s.slide && !retrig) startSlide(track, stepI);
+}
+
+/* PARAMETER SLIDE: from this trig's values to the next trig's, done when the next trig comes */
+void Engine::startSlide(int track, int stepI)
+{
+    Voice &v = voice[voiceOf(track)];
+    if (v.track != track) return;
+    const TrackSeq &ts = pat.t[track];
+    const int len = std::max<int>(1, ts.length);
+    int d = 1;
+    for (; d < len; ++d) if (ts.s[(stepI + d) % len].type != TRIG_NONE) break;
+    const Step &nx = ts.s[(stepI + d) % len];
+    const double stepLen = 0.25 / SPEED_VALUES[std::min<int>(ts.speed, 6)];
+    v.slDur = (float)(d * stepLen * 60.0 / lastBpm);
+    v.slT = 0.0f;
+    bool any = false;
+    for (int p = 0; p < NLOCKABLE; ++p) {
+        const float base = v.sound >= 0 ? pool[v.sound].v[p] : tp(track, p);
+        const float a = std::isnan(v.lock[p]) ? base : v.lock[p];
+        const float b = nx.lockOr(p, base);
+        v.slOn[p] = std::fabs(a - b) > 1.0e-6f && p != TP_S_SMP && p != TP_X_SMP;
+        v.slA[p] = a; v.slB[p] = b;
+        any = any || v.slOn[p];
+    }
+    if (!any) v.slDur = 0.0f;
+}
+
+void Engine::runSlide(Voice &v, float sec)
+{
+    if (v.slDur <= 0.0f) return;
+    v.slT += sec;
+    const float a = std::min(1.0f, v.slT / v.slDur);
+    for (int p = 0; p < NLOCKABLE; ++p) if (v.slOn[p]) v.lock[p] = v.slA[p] + (v.slB[p] - v.slA[p]) * a;
+    if (v.track >= 0) std::memcpy(lockNow[v.track], v.lock, sizeof v.lock);
+    if (a >= 1.0f) v.slDur = 0.0f;
 }
 
 void Engine::hit(int track, float vel, int note, float lenSec)
@@ -247,19 +340,23 @@ void Engine::hit(int track, float vel, int note, float lenSec)
 
 void Engine::trigger(int track, float vel, int note, float lenSec, const Step *s)
 {
-    Voice &v = voice[TR_VOICE[track]];
+    Voice &v = voice[voiceOf(track)];
     const bool syn = !s || s->synTrig, smpT = !s || s->smpTrig, envT_ = !s || s->envTrig, lfoT = !s || s->lfoTrig;
     /* the hit before fades out under the new one (a shared voice: the partner is cut off) */
     if (v.active) { v.tailFade = 1.0f; }
-    const int mach = machineOf(track);
-    const bool newTrack = v.track != track;
+    const int snd = s && s->sound >= 0 && s->sound < NPOOL && pool[s->sound].used ? s->sound : -1;
+    const int mach = snd >= 0 ? pool[snd].mach : machineOf(track);
+    const bool newTrack = v.track != track || v.sound != snd;
+    v.sound = snd;
     v.track = track;
     v.mach = mach;
     for (float &l : v.lock) l = NaN;
+    v.slDur = 0.0f;
     if (s)
         for (const auto &l : s->lock) if (l.p < NLOCKABLE) v.lock[l.p] = l.v;
     std::memcpy(lockNow[track], v.lock, sizeof v.lock);
     v.vel = clamp01(vel) * (vel > 1.0f ? vel : 1.0f);
+    v.acc = s && s->accent ? gp(G_ACCENT) : 0.0f;
     v.pitch = std::exp2((float)note / 12.0f);
     v.gate = true;
     v.gateLeft = std::max(0.001f, lenSec);
@@ -274,7 +371,10 @@ void Engine::trigger(int track, float vel, int note, float lenSec, const Step *s
         for (float &y : v.y) y = 0.0f;
         v.f1.reset(); v.f2.reset(); v.f3.reset();
         v.burst = 0; v.burstAt = 0.0f; v.hold = 0.0f; v.crush = 0.0f; v.chipT = 0.0f; v.chipI = 0;
-        v.hitTune = 1.0f + 0.0025f * v.noise();
+        /* the hit's own tuning: a hair off each time, the voice's slow drift, sharper while it is cold */
+        const float age = gp(G_AGE);
+        v.hitTune = (1.0f + 0.0025f * v.noise()) * std::exp2((v.drift * (0.3f + 1.4f * age) + 9.0f * warm * age) / 1200.0f)
+                    * (1.0f + 0.012f * v.acc);   /* an accent bends it up a little, like the 808's */
         v.hitDec = 1.0f + 0.03f * v.noise();
     }
     /* the sample */
@@ -283,10 +383,18 @@ void Engine::trigger(int track, float vel, int note, float lenSec, const Step *s
         v.smp = si > 0 ? slot[si].load() : nullptr;
         v.sOn = v.smp && !v.smp->d.empty();
         if (v.sOn) {
-            const float a = eff(v, TP_S_STA), b = eff(v, TP_S_END);
+            float a = eff(v, TP_S_STA), b = eff(v, TP_S_END);
+            const int slc = choiceIndex(eff(v, TP_X_SLC), 7);
+            if (slc > 0) { const int ns = 1 << slc, i = choiceIndex(eff(v, TP_X_SLI), 64) % ns; a = (float)i / ns; b = (float)(i + 1) / ns; }
             v.spos = (double)(b >= a ? a : b) * (double)(v.smp->d.size() - 1);
             if (b < a) v.spos = (double)a * (double)(v.smp->d.size() - 1);
         }
+    }
+    if (smpT) {
+        const int si2 = choiceIndex(eff(v, TP_X_SMP), NSLOT);
+        v.smp2 = si2 > 0 ? slot[si2].load() : nullptr;
+        v.s2On = v.smp2 && !v.smp2->d.empty();
+        if (v.s2On) v.spos2 = (double)eff(v, TP_X_STA) * (double)(v.smp2->d.size() - 1);
     }
     if (envT_ || newTrack) { v.fstage = 0; v.fenv = 0.0f; }
     v.astage = 0; v.aenv = 0.0f; v.ahold = 0.0f;
@@ -297,6 +405,10 @@ void Engine::trigger(int track, float vel, int note, float lenSec, const Step *s
         if (mode == L_TRG || mode == L_ONE || mode == L_HLF) { lfoPh[track] = tp(track, TP_L_SPH); lfoRun[track] = true; }
         if (mode == L_HLD) lfoHeld[track] = lfoVal[track];
         lfoFade[track] = 0.0f;
+        const int m2 = choiceIndex(tp(track, TP_M_MOD), NLMODE);
+        if (m2 == L_TRG || m2 == L_ONE || m2 == L_HLF) { lfo2Ph[track] = tp(track, TP_M_SPH); lfo2Run[track] = true; }
+        if (m2 == L_HLD) lfo2Held[track] = lfo2Val[track];
+        lfo2Fade[track] = 0.0f;
     }
     float k[8];
     for (int i = 0; i < 8; ++i) k[i] = eff(v, TP_SRC0 + i);
@@ -304,11 +416,25 @@ void Engine::trigger(int track, float vel, int note, float lenSec, const Step *s
     flash.fetch_or(1u << track);
 }
 
+PoolSound Engine::soundOf(int track, const Step *s) const
+{
+    PoolSound ps;
+    ps.used = true;
+    const bool pooled = s && s->sound >= 0 && s->sound < NPOOL && pool[s->sound].used;
+    ps.mach = pooled ? pool[s->sound].mach : machineOf(track);
+    for (int p = 0; p < NTP; ++p) ps.v[p] = pooled ? pool[s->sound].v[p] : tp(track, p);
+    if (s) for (const auto &l : s->lock) if (l.p < NLOCKABLE) ps.v[l.p] = l.v;
+    std::snprintf(ps.name, sizeof ps.name, "%s %s", TR_SHORT[track], MACH_NAME[ps.mach]);
+    return ps;
+}
+
 float Engine::eff(const Voice &v, int p) const
 {
     if (v.track < 0) return 0.0f;
-    const float base = std::isnan(v.lock[p]) ? tp(v.track, p) : v.lock[p];
-    return clamp01(base + v.mod[p]);
+    float base = !std::isnan(v.lock[p]) ? v.lock[p] : (v.sound >= 0 ? pool[v.sound].v[p] : tp(v.track, p));
+    const float sc = sceneVal[v.track][p];
+    if (!std::isnan(sc)) base = sc;
+    return clamp01(base + perfAdd[v.track][p] + v.mod[p]);
 }
 
 /* ---------- the LFOs ---------- */
@@ -321,38 +447,52 @@ void Engine::runLfos(int n, const Transport &tr)
         const double tempo = mi < 12 ? bpm : 120.0;
         return (double)(std::lround(spd * 127.0f) - 64) * LMUL_V[mi % 12] / 256.0 * tempo / 60.0;
     };
-    for (int t = 0; t < NTR; ++t) {
-        Voice &v = voice[TR_VOICE[t]];
-        const int dst = choiceIndex(tp(t, TP_L_DST), NLFODST + 1);
-        if (dst == 0) { if (v.track == t) for (float &m : v.mod) m = 0.0f; continue; }
-        const int mode = choiceIndex(tp(t, TP_L_MOD), NLMODE);
-        const double r = rate(tp(t, TP_L_SPD), tp(t, TP_L_MUL));
-        float ph = lfoPh[t];
+    for (auto &v : voice) for (float &m : v.mod) m = 0.0f;
+    /* one LFO: its phase, its wave, its fade; k0 = the track's first knob of it (TP_L_SPD or TP_M_SPD) */
+    auto one = [&](int t, int k0, float &ph, bool &run, float &val, float &held, float &fadeP, int seed, const float *kmod) {
+        auto K = [&](int i) { return clamp01(tp(t, k0 + i) + (kmod ? kmod[i] : 0.0f)); };
+        const int mode = choiceIndex(K(6), NLMODE);
+        const double r = rate(K(0), K(1));
         bool wrapped = false;
-        if (mode == L_FRE || mode == L_TRG || mode == L_HLD || lfoRun[t]) {
+        if (mode == L_FRE || mode == L_TRG || mode == L_HLD || run) {
             ph += (float)(r * n / sr);
             if (ph >= 1.0f || ph < 0.0f) {
                 wrapped = true;
-                if ((mode == L_ONE) && lfoRun[t]) { lfoRun[t] = false; ph = 0.9999f; }
+                if (mode == L_ONE && run) { run = false; ph = 0.9999f; }
                 else ph -= std::floor(ph);
             }
-            if (mode == L_HLF && lfoRun[t] && std::fabs(ph - tp(t, TP_L_SPH)) >= 0.5f) { lfoRun[t] = false; }
+            if (mode == L_HLF && run && std::fabs(ph - K(5)) >= 0.5f) run = false;
         }
-        lfoPh[t] = ph;
-        float w = lfoWave(choiceIndex(tp(t, TP_L_WAV), NWAV), ph, lfoRnd[t], lfoSeed[t], wrapped);
-        lfoVal[t] = w;
-        if (mode == L_HLD) w = lfoHeld[t];
+        float w = lfoWave(choiceIndex(K(4), NWAV), ph, lfoRnd[seed], lfoSeed[seed], wrapped);
+        val = w;
+        if (mode == L_HLD) w = held;
         /* FAD: + fades out, - fades in, over up to two bars after the trig */
-        const float fad = bip(tp(t, TP_L_FAD));
+        const float fad = bip(K(2));
         float g = 1.0f;
         if (std::fabs(fad) > 0.01f) {
-            lfoFade[t] = std::min(1.0f, lfoFade[t] + (float)(n / sr / (std::fabs(fad) * 8.0 * 60.0 / bpm)));
-            g = fad > 0 ? 1.0f - lfoFade[t] : lfoFade[t];
+            fadeP = std::min(1.0f, fadeP + (float)(n / sr / (std::fabs(fad) * 8.0 * 60.0 / bpm)));
+            g = fad > 0 ? 1.0f - fadeP : fadeP;
         }
-        if (v.track == t) {
-            for (float &m : v.mod) m = 0.0f;
-            v.mod[dst - 1] = w * g * bip(tp(t, TP_L_DEP));
-        }
+        return w * g * bip(K(7));
+    };
+    /* LFO 2 first: it may move LFO 1's knobs, and may reach another track */
+    for (int t = 0; t < NTR; ++t) {
+        for (float &m : lfo1Mod[t]) m = 0.0f;
+        const int dst = choiceIndex(tp(t, TP_M_DST), NLFO2DST + 1);
+        if (dst == 0) continue;
+        const float m = one(t, TP_M_SPD, lfo2Ph[t], lfo2Run[t], lfo2Val[t], lfo2Held[t], lfo2Fade[t], NTR + t, nullptr);
+        const int trk = choiceIndex(tp(t, TP_M_TRK), NTR + 1);
+        const int tt = trk == 0 ? t : trk - 1;
+        if (dst - 1 >= TP_L_SPD) { lfo1Mod[tt][dst - 1 - TP_L_SPD] += m; continue; }
+        Voice &v = voice[voiceOf(tt)];
+        if (v.track == tt) v.mod[dst - 1] += m;
+    }
+    for (int t = 0; t < NTR; ++t) {
+        const int dst = choiceIndex(clamp01(tp(t, TP_L_DST) + lfo1Mod[t][3]), NLFODST + 1);
+        if (dst == 0) continue;
+        const float m = one(t, TP_L_SPD, lfoPh[t], lfoRun[t], lfoVal[t], lfoHeld[t], lfoFade[t], t, lfo1Mod[t]);
+        Voice &v = voice[voiceOf(t)];
+        if (v.track == t) v.mod[dst - 1] += m;
     }
     /* the FX LFO */
     for (float &m : fxMod) m = 0.0f;
@@ -361,7 +501,7 @@ void Engine::runLfos(int n, const Transport &tr)
         fxLfoPh += (float)(rate(gp(G_FL_SPD), gp(G_FL_MUL)) * n / sr);
         const bool wr = fxLfoPh >= 1.0f || fxLfoPh < 0.0f;
         fxLfoPh -= std::floor(fxLfoPh);
-        fxLfoVal = lfoWave(choiceIndex(gp(G_FL_WAV), NWAV), fxLfoPh, lfoRnd[NTR], lfoSeed[NTR], wr);
+        fxLfoVal = lfoWave(choiceIndex(gp(G_FL_WAV), NWAV), fxLfoPh, lfoRnd[2 * NTR], lfoSeed[2 * NTR], wr);
         fxMod[fdst - 1] = fxLfoVal * bip(gp(G_FL_DEP));
     }
 }
@@ -387,9 +527,15 @@ void Engine::voiceBlock(Voice &v)
     b.aAtk = envT(eff(v, TP_A_ATK));
     const float h = eff(v, TP_A_HLD);
     b.aHld = h >= 0.995f ? 1.0e9f : envT(h);
-    b.aDec = co(decT(eff(v, TP_A_DEC)) * 0.6f, sr);
-    b.ovr = eff(v, TP_A_OVR);
-    b.vol = eff(v, TP_A_VOL) * 1.25f;
+    /* an accent drives the whole voice: a longer decay, more drive */
+    b.aDec = co(decT(eff(v, TP_A_DEC)) * 0.6f * v.tolDec * (1.0f + 0.45f * v.acc), sr);
+    b.ovr = clamp01(eff(v, TP_A_OVR) + 0.22f * v.acc);
+    b.vol = eff(v, TP_A_VOL) * 1.25f * v.tolLev;
+    b.cut *= v.tolCut;
+    const float age = gp(G_AGE);
+    b.satG = (1.15f + 1.7f * age) * v.tolSat + 0.8f * v.acc;   /* the transistor VCA */
+    b.hiss = 0.00045f * age * age;
+    b.xtalk = 0.006f * age;
     const float pan = eff(v, TP_A_PAN);
     b.panL = std::cos(pan * 1.5707963f) * 1.41421356f;
     b.panR = std::sin(pan * 1.5707963f) * 1.41421356f;
@@ -397,7 +543,9 @@ void Engine::voiceBlock(Voice &v)
     b.sRev = eff(v, TP_A_REV);
     if (v.sOn && v.smp) {
         const double n = (double)v.smp->d.size() - 1;
-        const float a = eff(v, TP_S_STA), e = eff(v, TP_S_END);
+        float a = eff(v, TP_S_STA), e = eff(v, TP_S_END);
+        const int slc = choiceIndex(eff(v, TP_X_SLC), 7);
+        if (slc > 0) { const int ns = 1 << slc, i = choiceIndex(eff(v, TP_X_SLI), 64) % ns; a = (float)i / ns; e = (float)(i + 1) / ns; }
         b.sRev2 = e < a;
         b.sA = (double)std::min(a, e) * n;
         b.sB = (double)std::max(a, e) * n;
@@ -407,6 +555,16 @@ void Engine::voiceBlock(Voice &v)
         const float br = eff(v, TP_S_BR);
         b.sBits = br < 0.01f ? 0.0f : std::exp2(15.0f - br * 14.0f);
     }
+    if (v.s2On && v.smp2) {
+        b.s2Rate = v.smp2->rate / sr * std::exp2((eff(v, TP_X_TUN) - 0.5f) * 4.0f) * v.pitch;
+        b.s2Lev = eff(v, TP_X_LEV);
+    }
+    const float srr = eff(v, TP_X_SRR);
+    b.srr = srr < 0.005f ? 1.0f : std::exp2(-srr * 7.0f);   /* down to 1/128 of the rate */
+    const float bh = eff(v, TP_X_BWH), bl = eff(v, TP_X_BWL);
+    b.bwH = bh < 0.005f ? 0.0f : std::tan(3.14159265f * std::min(freqKnob(bh), sr * 0.45f) / sr);
+    b.bwL = bl > 0.995f ? 0.0f : std::tan(3.14159265f * std::min(freqKnob(bl), sr * 0.45f) / sr);
+    b.bwPost = eff(v, TP_X_BWP) > 0.5f;
 }
 
 float Engine::voiceTick(Voice &v, const float *)
@@ -426,12 +584,28 @@ float Engine::voiceTick(Voice &v, const float *)
         if (!b.sRev2 && v.spos >= b.sB) { if (b.sLoop) v.spos = b.sA; else v.sOn = false; }
         if (b.sRev2 && v.spos <= b.sA) { if (b.sLoop) v.spos = b.sB; else v.sOn = false; }
     }
+    if (v.s2On && v.smp2) {
+        const auto &d = v.smp2->d;
+        const size_t n = d.size(), i0 = (size_t)v.spos2;
+        if (i0 + 1 >= n) v.s2On = false;
+        else {
+            const float fr = (float)(v.spos2 - (double)i0);
+            x += (d[i0] * (1.0f - fr) + d[i0 + 1] * fr) * b.s2Lev;
+            v.spos2 += b.s2Rate;
+        }
+    }
+    /* sample-rate reduction: the samples held for a while (the machines stay analog) */
+    if (b.srr < 1.0f) {
+        v.srrPh += b.srr;
+        if (v.srrPh >= 1.0f) { v.srrPh -= 1.0f; v.srrHold = x; }
+        x = v.srrHold;
+    }
     v.srcAbs = std::fabs(x);
     x *= 0.35f + 0.65f * v.vel;
     /* the overdrive */
     if (b.ovr > 0.003f) {
         const float g = 1.0f + b.ovr * 14.0f;
-        x = std::tanh(g * x + 0.08f * b.ovr) - std::tanh(0.08f * b.ovr);
+        x = satAA(g * x + 0.08f * b.ovr, v.odPrev) - std::tanh(0.08f * b.ovr);
         x *= 1.0f / (0.75f + 0.25f * std::sqrt(g));
     }
     /* the filter envelope: attack, decay to sustain while the note lasts, then release */
@@ -445,6 +619,14 @@ float Engine::voiceTick(Voice &v, const float *)
     case 3: v.fenv *= b.fRel; break;
     default: break;
     }
+    /* the base-width filter: a clean HP/LP pair before (PRE) or after (POST) the analog filter */
+    auto bw = [&](float in) {
+        float lp, bp, hp;
+        if (b.bwH > 0.0f) { v.bwHp.tick(in, b.bwH, 1.414f, lp, bp, hp); in = hp; }
+        if (b.bwL > 0.0f) { v.bwLp.tick(in, b.bwL, 1.414f, lp, bp, hp); in = lp; }
+        return in;
+    };
+    if (!b.bwPost) x = bw(x);
     /* the multimode filter (a hair of drive in front, like the analog part) */
     float y = x;
     if (!(b.ftype == F_LP2 && b.cut >= 19000.0f && std::fabs(b.fenvAmt) < 0.01f)) {
@@ -466,6 +648,7 @@ float Engine::voiceTick(Voice &v, const float *)
         default: y = xi + bp * kq * 2.0f; break;
         }
     } else v.cutSm = -1.0f;
+    if (b.bwPost) y = bw(y);
     /* the amp envelope: attack, hold, decay */
     switch (v.astage) {
     case 0:
@@ -479,21 +662,64 @@ float Engine::voiceTick(Voice &v, const float *)
     case 2: v.aenv *= b.aDec; break;
     default: break;
     }
-    y *= v.aenv * b.vol;
+    y *= v.aenv;
+    /* the transistor VCA: soft, a little lopsided, harder with the circuit's age, the supply sagging under load;
+       antiderivative anti-aliased, so the drive stays smooth up high */
+    {
+        const float g = b.satG * (1.0f - 0.08f * load * gp(G_AGE));
+        y = satAA(g * y + 0.04f * y * y * g, v.satPrev) / g;
+    }
+    /* the circuit's own hiss, through the VCA, and a hair of its neighbour leaking in */
+    v.clean = y * b.vol;   /* (without the hiss: what tells the voice it has gone quiet) */
+    y += (v.noise() * b.hiss + v.xtalk * b.xtalk) * v.aenv;
+    y *= b.vol;
     v.t += v.dt;
     return y;
 }
 
 /* ---------- the block ---------- */
 
+void Engine::panic()
+{
+    for (auto &v : voice) { v.active = false; v.tailFade = 0.0f; v.tailOut = 0.0f; v.slDur = 0.0f; }
+    std::fill(dlyL.begin(), dlyL.end(), 0.0f);
+    std::fill(dlyR.begin(), dlyR.end(), 0.0f);
+    for (auto &l : rev.line) std::fill(l.begin(), l.end(), 0.0f);
+    std::fill(rev.pre.begin(), rev.pre.end(), 0.0f);
+    for (float &x : rev.lp) x = 0.0f;
+    for (float &x : rev.hs) x = 0.0f;
+    rev.hpL = rev.hpR = rev.lpL = rev.lpR = 0.0f;
+    dlyHL = dlyHR = dlyLL = dlyLR = 0.0f;
+    clkEnv = 0.0f;
+    dcL = dcR = dcXL = dcXR = 0.0f;
+    cmpEnv = 0.0f; cmpGain = 1.0f; scState = scState2 = 0.0f;
+}
+
 void Engine::process(float *L, float *R, int n, const Transport &tr, float *const *vout)
 {
+    if (panicReq.exchange(false)) panic();
     for (int off = 0; off < n;) {
         const int m = std::min(MAXBLOCK, n - off);
         Transport t2 = tr;
         t2.ppq = tr.ppq + (double)off * tr.bpm / 60.0 / sr;
         lastBpm = tr.bpm > 0 ? tr.bpm : 120.0;
         schedule(m, t2);
+        /* nothing plays and the effects have rung out: no work at all (only the LFOs' clocks keep going) */
+        bool any = !evs.empty();
+        const bool clk = tr.playing && gp(G_CLICK) > 0.5f;
+        const double bps = tr.bpm / 60.0 / sr;
+        any = any || clk || clkEnv > 1.0e-4f;
+        for (const auto &v : voice) any = any || v.active || v.tailFade > 0.0f;
+        if (!any && idleSamples > (long)(sr * 12.0f)) {
+            std::fill(L + off, L + off + m, 0.0f);
+            std::fill(R + off, R + off + m, 0.0f);
+            if (vout) for (int i = 0; i < NVOICE * 2; ++i) if (vout[i]) std::fill(vout[i] + off, vout[i] + off + m, 0.0f);
+            for (auto &l : level) l.store(l.load() * 0.85f);
+            mainLevel.store(0.0f);
+            off += m;
+            continue;
+        }
+        if (any) idleSamples = 0;
         size_t ei = 0;
         std::fill(bufML.begin(), bufML.begin() + m, 0.0f);
         std::fill(bufMR.begin(), bufMR.begin() + m, 0.0f);
@@ -501,22 +727,40 @@ void Engine::process(float *L, float *R, int n, const Transport &tr, float *cons
         std::fill(bufRL.begin(), bufRL.begin() + m, 0.0f);
         float *vo[NVOICE * 2] = {};
         if (vout)
-            for (int i = 0; i < NVOICE * 2; ++i) vo[i] = vout[i] ? vout[i] + off : nullptr;
+            for (int i = 0; i < NVOICE * 2; ++i) {
+                vo[i] = vout[i] ? vout[i] + off : nullptr;
+                if (vo[i]) std::fill(vo[i], vo[i] + m, 0.0f);
+            }
         float peak[NVOICE] = {};
         for (int c0 = 0; c0 < m; c0 += CHUNK) {
             const int c1 = std::min(m, c0 + CHUNK);
             runLfos(c1 - c0, t2);
-            for (auto &v : voice) if (v.active) voiceBlock(v);
+            /* the analog part: warming up, each voice wandering slowly, the supply's load, the crosstalk */
+            {
+                const float sec = (float)(c1 - c0) / sr;
+                warm *= std::exp(-sec / 40.0f);
+                float ld = 0.0f;
+                for (auto &v : voice) {
+                    v.driftLeft -= sec;
+                    if (v.driftLeft <= 0.0f) { v.driftTo = 4.0f * v.noise(); v.driftLeft = 1.5f + 3.0f * v.uni(); }
+                    v.drift += (v.driftTo - v.drift) * std::min(1.0f, sec * 0.6f);
+                    if (v.active) ld += v.aenv * v.vel;
+                }
+                load = std::min(1.0f, ld / 4.0f);
+            }
+            for (auto &v : voice) if (v.active) { runSlide(v, (float)(c1 - c0) / sr); voiceBlock(v); }
             for (int i = c0; i < c1; ++i) {
                 while (ei < evs.size() && evs[ei].pos <= i) {
                     const Ev &e = evs[ei++];
                     fire(e.track, e.step, e.k, e.curve, e.retrig);
-                    Voice &v = voice[TR_VOICE[e.track]];
+                    Voice &v = voice[voiceOf(e.track)];
                     if (v.active) voiceBlock(v);
                 }
-                for (int vi = 0; vi < NVOICE; ++vi) {
+                for (int vi = 0; vi < NTR; ++vi) {
                     Voice &v = voice[vi];
                     if (!v.active && v.tailFade <= 0.0f) continue;
+                    const int oi = v.track >= 0 ? TR_VOICE[v.track] : 0;   /* its output pair */
+                    v.xtalk = voice[(vi + 1) % NTR].tailOut;   /* the neighbour's last sample */
                     float y = v.active ? voiceTick(v, nullptr) : 0.0f;
                     if (v.tailFade > 0.0f) {
                         y += v.tailOut * v.tailFade;
@@ -525,22 +769,45 @@ void Engine::process(float *L, float *R, int n, const Transport &tr, float *cons
                     if (v.tailFade <= 0.0f) v.tailOut = y;
                     const VoiceCoef &b = v.vc;
                     const float l = y * b.panL, r = y * b.panR;
-                    if (vo[2 * vi]) { vo[2 * vi][i] = l; if (vo[2 * vi + 1]) vo[2 * vi + 1][i] = r; }
-                    if (!vo[2 * vi] || outsAlsoMix) { bufML[(size_t)i] += l; bufMR[(size_t)i] += r; }
+                    if (vo[2 * oi]) { vo[2 * oi][i] += l; if (vo[2 * oi + 1]) vo[2 * oi + 1][i] += r; }
+                    if (!vo[2 * oi] || outsAlsoMix) { bufML[(size_t)i] += l; bufMR[(size_t)i] += r; }
                     bufDL[(size_t)i] += y * b.sDel;
                     bufRL[(size_t)i] += y * b.sRev;
-                    peak[vi] = std::max(peak[vi], std::fabs(y));
+                    peak[oi] = std::max(peak[oi], std::fabs(y));
                     /* a voice that has gone quiet stops (no work when nothing plays) */
                     if (v.active) {
-                        if (v.srcAbs < 5.0e-5f && std::fabs(y) < 5.0e-5f && v.t > 0.05f + b.aAtk && !(v.sOn && b.sLoop)) v.quiet += v.dt;
+                        if (v.srcAbs < 5.0e-5f && std::fabs(v.clean) < 5.0e-5f && v.t > 0.05f + b.aAtk && !(v.sOn && b.sLoop) && !v.s2On) v.quiet += v.dt;
                         else v.quiet = 0.0f;
                         if (v.quiet > 0.08f || (v.astage == 2 && v.aenv < 1.0e-5f)) v.active = false;
                     }
                 }
             }
         }
+        /* the click track: a short blip on every beat, a higher one on the bar */
+        if (clk || clkEnv > 1.0e-4f) {
+            const float vol = 0.35f * gp(G_CLKVOL), dec = std::exp(-1.0f / (0.014f * sr));
+            for (int i = 0; i < m; ++i) {
+                if (clk) {
+                    const double q0 = t2.ppq + (double)i * bps, q1 = q0 + bps;
+                    const double bt = std::ceil(q0);
+                    if (bt < q1) {
+                        const long beat = (long)bt;
+                        clkEnv = 1.0f; clkPh = 0.0; clkF = beat % 4 == 0 ? 2000.0f : 1200.0f;
+                    }
+                }
+                if (clkEnv > 1.0e-4f) {
+                    const float y = (float)std::sin(clkPh) * clkEnv * vol;
+                    clkPh += 6.283185307 * clkF / sr;
+                    clkEnv *= dec;
+                    bufML[(size_t)i] += y; bufMR[(size_t)i] += y;
+                }
+            }
+        }
         for (int vi = 0; vi < NVOICE; ++vi) level[vi].store(std::max(peak[vi], level[vi].load() * 0.85f));
         fxBlock(L + off, R + off, m, lastBpm);
+        float pk = 0.0f;
+        for (int i = 0; i < m; ++i) pk = std::max(pk, std::fabs(L[off + i]) + std::fabs(R[off + i]));
+        idleSamples = pk < 1.0e-5f ? idleSamples + m : 0;
         off += m;
     }
 }
@@ -586,6 +853,7 @@ void Engine::fxBlock(float *L, float *R, int n, double bpm)
     const float vol = gp(G_VOLUME) * 1.25f;
     const float scA = lpA(seq == 3 ? 1200.0f : 200.0f, sr);
     const float relLim = co(0.08f, sr);
+    float grMax = 0.0f;
     for (int i = 0; i < n; ++i) {
         /* delay */
         dlyTime += 0.0005f * (target - dlyTime);
@@ -662,6 +930,7 @@ void Engine::fxBlock(float *L, float *R, int n, double bpm)
         cmpEnv = lv > cmpEnv ? cAtk * cmpEnv + (1.0f - cAtk) * lv : cRel * cmpEnv + (1.0f - cRel) * lv;
         const float gr = cmpEnv > thr ? (cmpEnv - thr) * (1.0f - 1.0f / ratio) : 0.0f;
         const float cg = std::pow(10.0f, -gr / 20.0f) * mup;
+        grMax = std::max(grMax, gr * cMix);
         mL = (mL * (1.0f - cMix) + mL * cg * cMix) * cVol;
         mR = (mR * (1.0f - cMix) + mR * cg * cMix) * cVol;
         if (delPost) { mL += dL; mR += dR; }
@@ -685,5 +954,6 @@ void Engine::fxBlock(float *L, float *R, int n, double bpm)
     float pk = 0.0f;
     for (int i = 0; i < n; ++i) pk = std::max(pk, std::max(std::fabs(L[i]), std::fabs(R[i])));
     mainLevel.store(std::max(pk, mainLevel.load() * 0.85f));
+    gainReduction.store(std::max(grMax, gainReduction.load() * 0.9f));
 }
 } // namespace hz

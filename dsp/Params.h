@@ -30,6 +30,7 @@ enum Machine {
     M_CH_CLASSIC, M_CH_METALLIC, M_OH_CLASSIC, M_OH_METALLIC, M_HH_BASIC, M_HH_LAB,
     M_CY_CLASSIC, M_CY_METALLIC, M_CY_RIDE, M_CB_CLASSIC, M_CB_METALLIC,
     M_SY_DUAL_VCO, M_SY_CHIP, M_SY_RAW,
+    M_BD_TBRIDGE, M_XT_TBRIDGE,          /* a struck bridged-T resonator, like the 808's and 909's kick and toms */
     M_UT_NOISE, M_UT_IMPULSE, M_DISABLE,
     NMACH
 };
@@ -45,12 +46,18 @@ enum TrackParam {
     TP_S_TUN, TP_S_FIN, TP_S_BR, TP_S_SMP, TP_S_STA, TP_S_END, TP_S_LOP, TP_S_LEV,
     TP_F_ATK, TP_F_DEC, TP_F_SUS, TP_F_REL, TP_F_FRQ, TP_F_RES, TP_F_TYP, TP_F_ENV,
     TP_A_ATK, TP_A_HLD, TP_A_DEC, TP_A_OVR, TP_A_DEL, TP_A_REV, TP_A_PAN, TP_A_VOL,
+    /* beyond the original: a second sample, sample-rate reduction, a clean HP/LP pair (before or after the filter) */
+    TP_X_SMP, TP_X_TUN, TP_X_STA, TP_X_LEV, TP_X_SRR, TP_X_BWH, TP_X_BWL, TP_X_BWP,
+    TP_X_SLC, TP_X_SLI,                 /* slicing: the sample cut into a grid of slices, the slice that plays */
     TP_L_SPD, TP_L_MUL, TP_L_FAD, TP_L_DST, TP_L_WAV, TP_L_SPH, TP_L_MOD, TP_L_DEP,
+    /* the second LFO, which may also reach another track (TRK) */
+    TP_M_SPD, TP_M_MUL, TP_M_FAD, TP_M_DST, TP_M_WAV, TP_M_SPH, TP_M_MOD, TP_M_DEP, TP_M_TRK,
     TP_MACH, TP_T_NOTE, TP_T_VEL, TP_T_LEN,
     NTP
 };
-constexpr int NLOCKABLE = TP_MACH;      /* what a step may lock: the five pages */
-constexpr int NLFODST = TP_L_SPD;       /* the LFO's destinations: SRC, SMPL, FLTR and AMP */
+constexpr int NLOCKABLE = TP_MACH;      /* what a step may lock: every page */
+constexpr int NLFODST = TP_L_SPD;       /* LFO 1's destinations: SRC, SMPL, FLTR, AMP and EXTRA */
+constexpr int NLFO2DST = TP_M_SPD;      /* LFO 2's: those and LFO 1's knobs */
 
 enum FilterType { F_LP2, F_LP1, F_BP, F_HP1, F_HP2, F_BS, F_PK, NFILT };
 enum LfoWave { W_TRI, W_SIN, W_SQR, W_SAW, W_EXP, W_RMP, W_RND, NWAV };
@@ -67,12 +74,17 @@ enum Global {
     G_CMP_THR, G_CMP_ATK, G_CMP_REL, G_CMP_MUP, G_CMP_RAT, G_CMP_SEQ, G_CMP_MIX, G_CMP_VOL,
     G_FL_SPD, G_FL_MUL, G_FL_FAD, G_FL_DST, G_FL_WAV, G_FL_SPH, G_FL_MOD, G_FL_DEP,
     G_ACCENT, G_SWING, G_TEMPO, G_VOLUME,
+    G_VOICES,                           /* CLASSIC: paired tracks cut each other; SPLIT: every track its own voice */
+    G_FIX, G_FIXVEL,                    /* FIXED VELOCITY for the pads */
+    G_CLICK, G_CLKVOL,                  /* the click track */
+    G_QUANT,                            /* live recording: on the step (ON) or with its micro timing (OFF) */
+    G_AGE,                              /* the circuit's age: drift, saturation, supply sag, crosstalk, hiss */
     NGLOBAL
 };
 constexpr int NFXLFODST = G_FL_SPD;   /* the FX LFO's destinations: delay, reverb, distortion, compressor */
 
 enum Kind : uint8_t { K_U, K_BI, K_CHOICE, K_ONOFF, K_TUNE, K_FINE, K_SMP, K_FREQ, K_TIME, K_PAN, K_BPM, K_SWING,
-                      K_MACH, K_NOTE, K_LEN, K_LSPD, K_LMUL, K_LDST, K_FLDST };
+                      K_MACH, K_NOTE, K_LEN, K_LSPD, K_LMUL, K_LDST, K_FLDST, K_TRK };
 struct ParamDef {
     char id[24];          /* the host's id (stable: saved projects) */
     char name[40];        /* the host's name */

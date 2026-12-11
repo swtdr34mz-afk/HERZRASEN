@@ -89,7 +89,7 @@ int main()
         for (int t = 0; t < NTR; ++t) e->hit(t, 1.0f);
         run(*e, SR, 6.0f);
         int act = 0;
-        for (int v = 0; v < NVOICE; ++v) act += e->voiceAt(v).active ? 1 : 0;
+        for (int v = 0; v < NTR; ++v) act += e->voiceAt(v).active ? 1 : 0;
         CHECK(act == 0, "%d voices still running after the sounds died", act);
     }
     /* a shared voice: OH cuts CH (and plays) */
@@ -260,6 +260,87 @@ int main()
         for (float a0 = 0.2f; a0 < 1.9f; a0 += 0.05f) { const float r = rms(o, SR, a0, a0 + 0.03f); lo = std::min(lo, r); hi = std::max(hi, r); }
         CHECK(hi > 0.02f && lo < hi * 0.2f, "the LFO doesn't move VOL: %.4f..%.4f", lo, hi);
     }
+    /* beyond the original: SPLIT voices - CH keeps ringing under OH */
+    {
+        auto e = fresh(SR);
+        e->setParam(gidx(G_VOICES), 1.0f);
+        e->setParam(pidx(T_CH, TP_SRC1), 0.9f);
+        e->hit(T_CH, 1.0f);
+        run(*e, SR, 0.01f);
+        e->hit(T_OH, 1.0f);
+        CHECK(e->voiceAt(T_CH).active && e->voiceAt(T_OH).active && e->voiceAt(T_CH).track == T_CH, "SPLIT: CH was cut by OH");
+    }
+    /* LFO 2 on another track: SD's LFO 2 pumps the CB's volume */
+    {
+        auto e = fresh(SR);
+        e->setMachine(T_CB, M_CB_CLASSIC);
+        e->setParam(pidx(T_CB, TP_SRC1), 1.0f);
+        e->setParam(pidx(T_SD, TP_M_DST), choiceValue(1 + TP_A_VOL, NLFO2DST + 1));
+        e->setParam(pidx(T_SD, TP_M_TRK), choiceValue(1 + T_CB, NTR + 1));
+        e->setParam(pidx(T_SD, TP_M_WAV), choiceValue(W_SQR, NWAV));
+        e->setParam(pidx(T_SD, TP_M_SPD), 0.9f);
+        e->setParam(pidx(T_SD, TP_M_DEP), 0.0f);
+        e->hit(T_CB, 1.0f);
+        const Out o = run(*e, SR, 1.5f);
+        float lo = 1, hi = 0;
+        for (float a0 = 0.1f; a0 < 1.4f; a0 += 0.02f) { const float r = rms(o, SR, a0, a0 + 0.015f); lo = std::min(lo, r); hi = std::max(hi, r); }
+        CHECK(hi > 0.005f && lo < hi * 0.2f, "LFO 2 across tracks: %.4f..%.4f", lo, hi);
+    }
+    /* the base-width HP takes the kick's low end away */
+    {
+        auto a = fresh(SR), b = fresh(SR);
+        b->setParam(pidx(T_BD, TP_X_BWH), 0.55f);   /* ~900 Hz */
+        a->hit(T_BD, 1.0f); b->hit(T_BD, 1.0f);
+        const Out oa = run(*a, SR, 0.3f), ob = run(*b, SR, 0.3f);
+        CHECK(rms(ob, SR, 0.0f, 0.3f) < rms(oa, SR, 0.0f, 0.3f) * 0.3f, "base-width HP: %.4f vs %.4f", rms(ob, SR, 0, 0.3f), rms(oa, SR, 0, 0.3f));
+    }
+    /* two samples on one track, with the sample-rate reduction: both sound, all finite */
+    {
+        auto e = fresh(SR);
+        e->setMachine(T_CY, M_DISABLE);
+        e->setParam(pidx(T_CY, TP_S_SMP), choiceValue(7, NSLOT));
+        e->setParam(pidx(T_CY, TP_X_SMP), choiceValue(15, NSLOT));
+        e->setParam(pidx(T_CY, TP_X_SRR), 0.6f);
+        e->hit(T_CY, 1.0f);
+        const Out o = run(*e, SR, 1.0f);
+        CHECK(o.finite && rms(o, SR, 0.6f, 0.9f) > 0.003f, "two samples: %.4f", rms(o, SR, 0.6f, 0.9f));
+    }
+    /* the euclidean generator: 5 in 16, rotated, length 16 */
+    {
+        TrackSeq ts;
+        euclid(ts, 5, 13, 2);
+        int c = 0;
+        for (int i = 0; i < 13; ++i) c += ts.s[i].type == TRIG_NOTE;
+        CHECK(c == 5 && ts.length == 13, "euclid 5/13: %d trigs, length %d", c, ts.length);
+    }
+    /* >= 3: the trig comes in from the third loop on (6 of 8 loops) */
+    CHECK(condCount(C_GE, 3, 0, false) == 6, ">=3: %d", condCount(C_GE, 3, 0, false));
+    CHECK(condCount(C_LT, 3, 0, false) == 2, "<3: %d", condCount(C_LT, 3, 0, false));
+    /* a sound lock: the step plays a pool sound (a cowbell machine on the BD track's step) */
+    {
+        auto e = fresh(SR);
+        shortKit(*e);
+        PoolSound ps = e->soundOf(T_SD, nullptr);
+        ps.mach = M_SY_DUAL_VCO;
+        for (int k = 0; k < 8; ++k) ps.v[TP_SRC0 + k] = MACH_DEF[M_SY_DUAL_VCO][k];
+        e->pool[3] = ps;
+        Step &st = e->pat.t[T_SD].s[0];
+        st.type = TRIG_NOTE; st.sound = 3;
+        run(*e, SR, 0.02f, tr);
+        CHECK(e->voiceAt(TR_VOICE[T_SD]).mach == M_SY_DUAL_VCO, "sound lock: machine %d", e->voiceAt(TR_VOICE[T_SD]).mach);
+    }
+    /* slicing: 4 slices, slice 3 - the sample starts three quarters in */
+    {
+        auto e = fresh(SR);
+        e->setMachine(T_CY, M_DISABLE);
+        e->setParam(pidx(T_CY, TP_S_SMP), choiceValue(15, NSLOT));
+        e->setParam(pidx(T_CY, TP_X_SLC), choiceValue(2, 7));
+        e->setParam(pidx(T_CY, TP_X_SLI), choiceValue(3, 64));
+        e->hit(T_CY, 1.0f);
+        const auto &v = e->voiceAt(TR_VOICE[T_CY]);
+        const double n = (double)v.smp->d.size();
+        CHECK(std::fabs(v.spos / n - 0.75) < 0.01, "slice 4 of 4 starts at %.3f", v.spos / n);
+    }
     /* hearing safety: every knob at the top, every track at once, FX feedback up - finite, under -3 dBFS */
     {
         auto e = fresh(SR);
@@ -268,6 +349,99 @@ int main()
         for (int t = 0; t < NTR; ++t) e->pat.t[t].s[0].type = TRIG_NOTE, e->pat.t[t].s[0].accent = 1;
         const Out o = run(*e, SR, 4.0f, tr);
         CHECK(o.finite && o.peak <= 0.709f, "all knobs up: finite %d, peak %.3f", o.finite, o.peak);
+    }
+    /* TRIG MUTE: four trigs, one muted, three hits */
+    {
+        auto e = fresh(SR);
+        shortKit(*e);
+        for (int s : {0, 4, 8, 12}) e->pat.t[T_BD].s[s].type = TRIG_NOTE;
+        e->pat.t[T_BD].s[8].mute = 1;
+        const Out o = run(*e, SR, 1.99f, tr);
+        CHECK(onsets(o, SR) == 3, "trig mute: %d hits", onsets(o, SR));
+    }
+    /* swing trigs: the swing moves an off-step trig only while it is a swing trig */
+    for (int sw = 0; sw < 2; ++sw) {
+        auto e = fresh(SR);
+        shortKit(*e);
+        e->setParam(gidx(G_SWING), 1.0f);
+        e->pat.t[T_BD].s[1].type = TRIG_NOTE;
+        e->pat.t[T_BD].s[1].swing = (uint8_t)sw;
+        const Out o = run(*e, SR, 0.5f, tr);
+        int first = -1;
+        for (size_t i = 0; i < o.l.size(); ++i) if (std::fabs(o.l[i]) > 0.01f) { first = (int)i; break; }
+        const int want = (int)((sw ? 0.125 + 0.6 * 0.125 : 0.125) * SR);
+        CHECK(std::abs(first - want) < 100, "swing trig %d: hit at %d, want %d", sw, first, want);
+    }
+    /* PARAMETER SLIDE: a lock glides to the next trig's value, half way after half the way */
+    {
+        auto e = fresh(SR);
+        e->setParam(pidx(T_BD, TP_SRC3), 1.0f);
+        Step &a = e->pat.t[T_BD].s[0];
+        a.type = TRIG_NOTE; a.slide = 1; a.setLock(TP_A_VOL, 1.0f);
+        Step &b = e->pat.t[T_BD].s[8];
+        b.type = TRIG_LOCK; b.setLock(TP_A_VOL, 0.1f);
+        run(*e, SR, 0.5f, tr);
+        const float mid = e->voiceAt(TR_VOICE[T_BD]).lock[TP_A_VOL];
+        CHECK(std::fabs(mid - 0.55f) < 0.06f, "slide: half way %.3f, want 0.55", mid);
+        Transport t2 = tr; t2.ppq = 1.0;
+        run(*e, SR, 0.6f, t2);
+        const float end = e->voiceAt(TR_VOICE[T_BD]).lock[TP_A_VOL];
+        CHECK(std::fabs(end - 0.1f) < 0.02f, "slide: at the next trig %.3f, want 0.1", end);
+    }
+    /* the click track: four beats in two seconds at 120 BPM, nothing when it's off */
+    for (int on = 0; on < 2; ++on) {
+        auto e = fresh(SR);
+        e->setParam(gidx(G_CLICK), (float)on);
+        const Out o = run(*e, SR, 1.99f, tr);
+        CHECK(onsets(o, SR) == (on ? 4 : 0) && o.finite, "click %d: %d hits", on, onsets(o, SR));
+    }
+    /* the circuit's age at full: still finite, safe, and every voice stops when its sound is gone */
+    {
+        auto e = fresh(SR);
+        e->setParam(gidx(G_AGE), 1.0f);
+        for (int t = 0; t < NTR; ++t) e->hit(t, 1.0f);
+        const Out o = run(*e, SR, 8.0f);
+        int act = 0;
+        for (int v = 0; v < NTR; ++v) act += e->voiceAt(v).active ? 1 : 0;
+        CHECK(o.finite && o.peak <= 0.709f && act == 0, "age 1: finite %d peak %.3f, %d voices left", o.finite, o.peak, act);
+    }
+    /* an accent drives the voice: a longer tail than the same hit without */
+    {
+        float tail[2];
+        for (int a = 0; a < 2; ++a) {
+            auto e = fresh(SR);
+            shortKit(*e);
+            e->setParam(gidx(G_ACCENT), 1.0f);
+            e->pat.t[T_SD].s[0].type = TRIG_NOTE;
+            e->pat.t[T_SD].s[0].accent = (uint8_t)a;
+            const Out o = run(*e, SR, 0.6f, tr);
+            tail[a] = rms(o, SR, 0.06f, 0.14f);
+        }
+        CHECK(tail[1] > tail[0] * 1.3f, "accent tail %.4f vs %.4f", tail[1], tail[0]);
+    }
+    /* STOP twice: an endless sound and the reverb's tail silent at once */
+    {
+        auto e = fresh(SR);
+        e->setParam(pidx(T_BD, TP_SRC3), 1.0f);
+        e->setParam(pidx(T_BD, TP_A_HLD), 1.0f);
+        e->setParam(pidx(T_BD, TP_A_REV), 1.0f);
+        e->hit(T_BD, 1.0f);
+        run(*e, SR, 0.5f);
+        e->panicReq.store(true);
+        const Out o = run(*e, SR, 0.2f);
+        CHECK(o.peak < 1.0e-4f, "panic: still %.5f", o.peak);
+    }
+    {   /* every value of every parameter has a text (the host asks for any of them; LFO 2's list once read past a table) */
+        const auto &ps = params();
+        bool ok = true;
+        for (int p = 0; p < (int)ps.size() && ok; ++p)
+            for (int m = -1; m < NMACH && ok; ++m)
+                for (int k = 0; k <= 400 && ok; ++k)
+                    ok = !paramText(p, k / 400.0f, m).empty() || ps[(size_t)p].kind == K_LDST;
+        CHECK(ok, "a parameter value without text");
+        int mdst = -1;
+        for (int p = 0; p < (int)ps.size(); ++p) if (ps[(size_t)p].steps == NLFO2DST + 1 && ps[(size_t)p].kind == K_LDST) mdst = p;
+        CHECK(mdst >= 0 && paramText(mdst, 1.0f).rfind("LFO:", 0) == 0, "LFO 2's last destination: %s", mdst >= 0 ? paramText(mdst, 1.0f).c_str() : "-");
     }
     std::printf("%d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;

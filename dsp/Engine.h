@@ -25,7 +25,11 @@ namespace hz
 {
 constexpr int NSTEP = 64, NLOCK = 16, NSLOT = 128, NBUILTIN = 16;
 
-enum Cond : uint8_t { C_NONE, C_PCT, C_FILL, C_NFILL, C_PRE, C_NPRE, C_NEI, C_NNEI, C_1ST, C_N1ST, C_AB, NCOND };
+enum Cond : uint8_t { C_NONE, C_PCT, C_FILL, C_NFILL, C_PRE, C_NPRE, C_NEI, C_NNEI, C_1ST, C_N1ST, C_AB,
+                      /* beyond the original: a chance only while FILL is on; from the A-th loop on; only before it */
+                      C_FILLPCT, C_GE, C_LT, NCOND };
+extern const char *const COND_NAME[NCOND];
+std::string condText(uint8_t cond, uint8_t a, uint8_t b);
 extern const uint8_t PCT_VALUES[21];       /* the probability condition's steps: 1, 2, 4 ... 99 % */
 extern const float SPEED_VALUES[7];        /* a track's speed: 1/8, 1/4, 1/2, 3/4, 1, 3/2, 2 */
 extern const uint8_t RTR_RATES[17];        /* retrig rates, in hits per whole note: 1, 2, 3, 4, 5, 6, 8 ... 80 */
@@ -48,6 +52,10 @@ struct Step {
     int8_t rtrVel = 0;          /* -127..127: the retrigs fade out (-) or in (+) */
     uint8_t cond = C_NONE, condA = 0, condB = 0;
     uint8_t synTrig = 1, smpTrig = 1, envTrig = 1, lfoTrig = 1;
+    uint8_t mute = 0;           /* TRIG MUTE: the trig stays, it plays nothing */
+    uint8_t slide = 0;          /* PARAMETER SLIDE: the values glide to the next trig's */
+    uint8_t swing = 1;          /* a swing trig: on an off step it takes the pattern's swing */
+    int16_t sound = -1;         /* a sound lock: a sound of the pool plays on this step (-1: the track's own) */
     Lock lock[NLOCK];
     bool hasLock(int p) const;
     float lockOr(int p, float def) const;
@@ -62,7 +70,17 @@ struct TrackSeq {
 };
 struct Pattern {
     TrackSeq t[NTR];
+    bool empty() const;
     void clear() { *this = Pattern(); }
+};
+/* the euclidean way: pulses spread as evenly as can be over steps, turned by rotate; the track's length becomes steps */
+void euclid(TrackSeq &ts, int pulses, int steps, int rotate);
+constexpr int NPOOL = 128;
+struct PoolSound {
+    bool used = false;
+    int mach = M_DISABLE;
+    float v[NTP] = {};
+    char name[16] = {};
 };
 struct Transport {
     bool playing = false;
@@ -101,15 +119,22 @@ struct VoiceCoef {   /* a voice's coefficients for one chunk */
     float k[8] = {};
     int ftype = 0;
     float cut = 20000.0f, res = 0, fenvAmt = 0, fAtk = 0, fDec = 0, fSus = 0, fRel = 0;
+    float satG = 1.0f, hiss = 0.0f, xtalk = 0.0f;
     float aAtk = 0, aHld = 1e9f, aDec = 1;
     float ovr = 0, vol = 1, panL = 1, panR = 1, sDel = 0, sRev = 0;
     double sRate = 1, sA = 0, sB = 0;
     float sLev = 0, sBits = 0;
     bool sLoop = false, sRev2 = false;
+    double s2Rate = 1;              /* the second sample */
+    float s2Lev = 0;
+    float srr = 1.0f;               /* sample-rate reduction: the held samples' step (1: off) */
+    float bwH = 0, bwL = 0;         /* the base-width filter's g (0: off) */
+    bool bwPost = true;
 };
 struct Voice {
     int track = -1;
     int mach = M_DISABLE;
+    int sound = -1;                 /* the pool sound that plays (a sound lock), -1: the track's knobs */
     float sr = 48000.0f, dt = 1.0f / 48000.0f;
     bool active = false;
     float t = 0.0f;                 /* seconds since the hit */
@@ -131,10 +156,19 @@ struct Voice {
     int chipI = 0;
     /* the unit's own parts and the hit's spread */
     float tolTune = 1.0f, tolDec = 1.0f, hitTune = 1.0f, hitDec = 1.0f;
+    float tolCut = 1.0f, tolLev = 1.0f, tolSat = 1.0f;   /* this voice's parts */
+    float drift = 0.0f, driftTo = 0.0f, driftLeft = 0.0f;   /* its slow wander (cents) */
+    float acc = 0.0f;               /* the trig's accent: the whole voice driven harder */
+    float satPrev = 0.0f, odPrev = 0.0f, xtalk = 0.0f, clean = 0.0f;
     /* the sample layer */
     const SampleData *smp = nullptr;
     double spos = 0.0;
     bool sOn = false;
+    const SampleData *smp2 = nullptr;
+    double spos2 = 0.0;
+    bool s2On = false;
+    float srrPh = 0.0f, srrHold = 0.0f;
+    Svf bwHp, bwLp;
     /* the voice's processing */
     Svf filt;
     float lp1 = 0.0f, hp1 = 0.0f;
@@ -147,6 +181,10 @@ struct Voice {
     float srcAbs = 0.0f;            /* the source's level (machine and sample) */
     /* the trig's locks (NaN: the knob) and what the LFO adds */
     float lock[NLOCKABLE];
+    /* a parameter slide: these locks glide from A to B until the next trig */
+    float slA[NLOCKABLE], slB[NLOCKABLE];
+    bool slOn[NLOCKABLE] = {};
+    float slT = 0.0f, slDur = 0.0f;
     float mod[NLOCKABLE] = {};
     VoiceCoef vc;
     float noise() { rng = rng * 1664525u + 1013904223u; return (float)(int32_t)rng * (1.0f / 2147483648.0f); }
@@ -170,6 +208,8 @@ public:
     Pattern pat;
     std::atomic<bool> fill{false};          /* FILL mode */
     std::atomic<uint32_t> muteMask{0};      /* a bit per track */
+    std::atomic<int> fired[NTR];             /* the step each track last really played (its condition true), -1 none */
+    std::atomic<uint32_t> firedCount[NTR];
     bool outsAlsoMix = true;                /* a voice with its own output stays in the mix */
     uint32_t unitSeed = 0x51f3a9c7u;        /* this unit's parts (set before prepare) */
     /* the samples: slot 0 none, 1..16 the built-in ones, the rest the user's (set from the message thread; the old
@@ -178,23 +218,38 @@ public:
     /* what the panel shows */
     std::atomic<int> stepNow[NTR];
     std::atomic<uint32_t> flash{0};          /* a bit per track: a hit since the panel last looked */
-    std::atomic<float> level[NVOICE];
+    std::atomic<float> level[NVOICE];       /* per output pair (the eight voices' outs) */
     std::atomic<float> mainLevel{0.0f};
+    std::atomic<float> gainReduction{0.0f};  /* the compressor's, in dB (the display's meter) */
+    void restart() { wasPlaying = false; }   /* a new pattern: its loops counted from here */
+    std::atomic<bool> panicReq{false};        /* STOP twice: every sound and every effect tail silenced at once */
+    void panic();
     float ccFilter = 0.0f;                   /* MIDI CC 74: pushes every filter around its knob (-1..1) */
+    /* the sound pool (sound locks), the scenes' values (NaN: none) and the performance macros' pushes, set per block */
+    PoolSound pool[NPOOL];
+    float sceneVal[NTR][NLOCKABLE];
+    float perfAdd[NTR][NLOCKABLE] = {};
+    /* a track's sound as it would play on a step: its knobs, the step's sound lock and locks (P-lock -> sound) */
+    PoolSound soundOf(int track, const Step *s) const;
     /* the playing state, for the tests */
     const Voice &voiceAt(int v) const { return voice[v]; }
+    static constexpr int NVOICES_MAX = NTR;
     int loopsPlayed(int track) const { return (int)(lastK[track] < 0 ? 0 : lastK[track] / pat.t[track].length); }
 
 private:
     float sr = 48000.0f;
     std::vector<float> param;
     std::vector<std::unique_ptr<SampleData>> builtin;
-    Voice voice[NVOICE];
+    Voice voice[NTR];                       /* CLASSIC uses 0..7 (the shared voices), SPLIT one per track */
+    int voiceOf(int track) const { return gp(G_VOICES) > 0.5f ? track : TR_VOICE[track]; }
+    float lfo2Ph[NTR] = {}, lfo2Fade[NTR] = {}, lfo2Val[NTR] = {}, lfo2Held[NTR] = {};
+    bool lfo2Run[NTR] = {};
+    float lfo1Mod[NTR][8] = {};             /* what LFO 2 adds to LFO 1's knobs */
     float lfoPh[NTR] = {}, lfoFade[NTR] = {}, lfoVal[NTR] = {}, lfoHeld[NTR] = {};
     bool lfoRun[NTR] = {};
     float fxLfoPh = 0.0f, fxLfoVal = 0.0f;
-    uint32_t lfoSeed[NTR + 1] = {};
-    float lfoRnd[NTR + 1] = {};
+    uint32_t lfoSeed[2 * NTR + 1] = {};
+    float lfoRnd[2 * NTR + 1] = {};
     float lockNow[NTR][NLOCKABLE];          /* the last trig's locks per track (trigless locks change them) */
     /* the sequencer */
     uint32_t rnd = 0x9e3779b9u;
@@ -239,5 +294,12 @@ private:
     float fxEff(int g) const;
     float fxMod[NGLOBAL] = {};
     double lastBpm = 120.0;
+    float warm = 1.0f;                  /* 1 just switched on .. 0 warmed up (about two minutes) */
+    float load = 0.0f;                  /* how hard the supply works right now (0..1) */
+    double clkPh = 0.0;                 /* the click track */
+    float clkEnv = 0.0f, clkF = 1000.0f;
+    void startSlide(int track, int stepI);
+    void runSlide(Voice &v, float sec);
+    long idleSamples = 0;               /* nothing sounding for this long: the FX rest too */
 };
 } // namespace hz

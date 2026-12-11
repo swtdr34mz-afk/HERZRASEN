@@ -1,6 +1,24 @@
 # Changes
 
 ## Unreleased
+- [major] HERZRASEN 1.0: a twelve-track drum computer and sampler in the spirit of the Elektron Analog Rytm MKII
 - The engine: twelve tracks on eight voices, 33 machines, the sample layer, filter, overdrive, amp envelope, LFO
 - The FX track: delay, reverb, distortion, compressor, FX LFO
+- Beyond the original: a second LFO per track (it can reach another track), a clean HP/LP pair before or after the filter, sample-rate reduction, a second sample per track, SPLIT voices (paired tracks no longer cut each other)
+- The panel: frosted pads lit cyan, purple step keys, the pixel display, eight encoders; the pages, held steps for parameter locks, patterns A-H, chains, copy/clear/paste
+- Performance: MUTE, CHRO, twelve scenes, twelve performance macros with QUICK PERF, RETRIG pads, kit save and reload, CONTROL ALL
+- Sounds: a pool of 128, sound locks per step, a held step saved as a sound; samples of your own (WAV, AIFF, FLAC, MP3, OGG), slicing
+- New trig conditions: FIL% (a chance only in fills), >=N (from the N-th loop on), <N (only before it); the euclidean generator
+- DAW: DAWLESS / DAW mode, the General MIDI drum map, the selected track chromatic from note 60, eight stereo outs (one per voice)
 - The sequencer: up to 64 steps per track, length and speed per track, parameter locks, trigless locks, trig conditions, retrigs, micro timing, accent, swing
+- Parameter slide, trig mute and swing trigs (FUNC + E / G / H on a held step)
+- Step recording (REC, then STOP), fixed velocity, a click track, live recording with micro timing or quantized
+- The analog part: every voice with its own parts and slow drift, a warm-up, anti-aliased VCA saturation, supply sag, crosstalk and hiss (AGE in SETUP 2); an accent drives the whole voice
+- BD T-BRIDGE and XT T-BRIDGE: kick and toms from a struck bridged-T resonator, the classic analog circuit
+- STUDIO view: all twelve tracks as rows of steps with velocity, accent, locks and mutes, a strip of the main knobs per track
+- STUDIO: lock lanes like automation, a step inspector, micro timing and conditions shown on the trigs, trigs flashing when they really play, selections, solo and meters, track length dragged, pattern tiles and chains, variants A-D, grooves (also from a MIDI file), a pads view, the history
+- FUNC + MUTE / CHRO / SCNE: the SOUND, TRACK and PATTERN menus
+- STOP twice: every sound and effect tail off at once
+- KIT MORPH (fade between two kits), MUTATE per track, kits as files to share
+- Undo / redo, the computer keyboard as pads and keys, CC 16-23 for the encoders on any page, a pattern dragged out as MIDI, a WAV dropped on a pad, locks painted across steps
+- A new face: fine matte plastic, the case's edge and screws, one light for every part, glass over the screen, worn pads

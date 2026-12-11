@@ -1,0 +1,177 @@
+/* SPDX-License-Identifier: MPL-2.0
+ * Copyright (C) 2026 swtdr34mz (HERZRASEN) */
+/* HERZRASEN as a plugin (VST3, AU on the Mac, LV2 on Linux) and a standalone app: the engine (dsp/Engine.h), its
+ * parameters for the host, the bank of 128 patterns (8 banks A..H of 16), the chain, the sound pool, the twelve
+ * scenes and twelve performance macros, the user's samples, the presets, the project's state; the main out and eight
+ * stereo outs (one per voice, as on the hardware's back). */
+#pragma once
+#include <juce_audio_utils/juce_audio_utils.h>
+#include <array>
+#include <map>
+#include <atomic>
+#include <limits>
+#include "Engine.h"
+
+class HzProcessor : public juce::AudioProcessor
+{
+public:
+    HzProcessor();
+    ~HzProcessor() override = default;
+
+    void prepareToPlay(double sampleRate, int samplesPerBlock) override;
+    void releaseResources() override {}
+    bool isBusesLayoutSupported(const BusesLayout &layouts) const override;
+    void processBlock(juce::AudioBuffer<float> &, juce::MidiBuffer &) override;
+    juce::AudioProcessorEditor *createEditor() override;
+    bool hasEditor() const override { return true; }
+    const juce::String getName() const override { return "HERZRASEN"; }
+    bool acceptsMidi() const override { return true; }
+    bool producesMidi() const override { return false; }
+    bool isMidiEffect() const override { return false; }
+    /* VST3: an endless tail (hosts that put quiet tracks to sleep keep the sequencer running); others the real 4 s */
+    double getTailLengthSeconds() const override
+    {
+        return wrapperType == wrapperType_VST3 ? std::numeric_limits<double>::infinity() : 4.0;
+    }
+
+    /* the presets: the factory ones, then the user's (Documents/HERZRASEN/Presets). A preset is the whole project:
+     * the kit, the patterns, the pool, the scenes and macros. */
+    int getNumPrograms() override;
+    int getCurrentProgram() override { return currentPreset.load(); }
+    void setCurrentProgram(int index) override;
+    const juce::String getProgramName(int index) override;
+    void changeProgramName(int, const juce::String &) override {}
+    static juce::File presetFolder();
+    void loadUserPresets();
+    int savePreset(const juce::String &name);
+    int numFactory() const;
+    int numUser() const { return (int)userPresets.size(); }
+    juce::String userPresetName(int i) const { return i >= 0 && i < (int)userPresets.size() ? userPresets[(size_t)i].name : juce::String(); }
+    juce::RangedAudioParameter *separateOuts() const { return apvts.getParameter("sep_outs"); }
+    void getStateInformation(juce::MemoryBlock &destData) override;
+    void setStateInformation(const void *data, int sizeInBytes) override;
+
+    juce::AudioProcessorValueTreeState apvts;
+    juce::RangedAudioParameter *param(int p) const { return p >= 0 && p < (int)params.size() ? params[(size_t)p] : nullptr; }
+    float value(int p) const { return param(p) != nullptr ? param(p)->getValue() : 0.0f; }
+    void setValue(int p, float v);   /* as a complete gesture (the host hears it) */
+    int machineOf(int t) const;
+    void setMachine(int t, int m);
+
+    /* ---- the patterns (the panel edits a copy; the engine gets it at the next block) */
+    static constexpr int NPAT = 128;
+    hz::Pattern pattern(int i) const;
+    hz::Pattern current() const { return pattern(curPat.load()); }
+    void setPattern(int i, const hz::Pattern &p);
+    void editCurrent(const std::function<void(hz::Pattern &)> &f, const juce::String &what = "EDIT");
+    /* undo / redo of the pattern edits (the message thread's; quick runs of edits are one step) */
+    bool undo();
+    bool redo();
+    std::vector<std::pair<int, hz::Pattern>> undoStack, redoStack;
+    std::vector<juce::String> undoLabels, redoLabels;   /* what each step of the history did */
+    std::atomic<uint32_t> solos{0};   /* a bit per track: only these play while any is set */
+    /* the pattern's variants A-D (kept with the project) */
+    std::map<int, std::array<std::unique_ptr<hz::Pattern>, 4>> variants;
+    juce::uint32 lastUndoPush = 0;
+    /* the eight encoders' parameters right now (the panel's page): MIDI CC 16-23 turn them */
+    std::array<std::atomic<int>, 8> encParam{};
+    /* the current pattern as a MIDI file (General MIDI drums), for dragging into the DAW */
+    juce::File writePatternMidi() const;
+    bool patternEmpty(int i) const;
+    std::atomic<int> curPat{0};        /* the pattern that plays and is edited */
+    std::atomic<int> nextPat{-1};      /* queued: it takes over at the end of the current one (or now: DIRECT JUMP) */
+    std::atomic<int> changeMode{0};    /* 0 SEQUENTIAL, 1 DIRECT START, 2 DIRECT JUMP, 3 TEMP JUMP */
+    void selectPattern(int i);
+    std::vector<int> chain;            /* the chain: patterns in turn (the message thread sets it under lock) */
+    std::atomic<int> chainPos{0};
+    void setChain(const std::vector<int> &c);
+
+    /* ---- the kit: as it was loaded or saved (RELOAD brings it back), CONTROL ALL */
+    void storeKit();
+    /* KIT MORPH: the knobs as they are (A) and a second kit (B), the fader between them */
+    std::vector<float> morphB;
+    std::atomic<float> morph{0.0f};
+    void storeMorphB();
+    /* MUTATE: the track's pattern and sound varied a little (undoable) */
+    void mutateTrack(int t, float amount);
+    /* a kit as a file: every track's sound and the FX */
+    bool exportKit(const juce::File &f) const;
+    bool importKit(const juce::File &f);
+    void reloadKit();
+    void controlAll(int tp, float delta);   /* the same knob on every track, by delta */
+
+    /* ---- the sound pool, the scenes, the performance macros */
+    hz::PoolSound poolSound(int i) const;
+    void setPoolSound(int i, const hz::PoolSound &s);
+    int saveStepAsSound(int track, int step);    /* the step's sound (knobs, sound lock, locks) into the next free slot */
+    static constexpr int NSCENE = 12;
+    float scene[NSCENE][hz::NTR][hz::NLOCKABLE];  /* NaN: not in the scene */
+    float perf[NSCENE][hz::NTR][hz::NLOCKABLE];   /* depth (-1..1), 0: not in the macro */
+    std::atomic<int> sceneOn{-1};
+    std::atomic<float> perfAmt[NSCENE];
+    std::atomic<float> quickPerf{1.0f};
+
+    /* ---- playing */
+    void hit(int track, float vel, int note = 0);   /* a pad, now (the audio thread plays it at the next block) */
+    void setInternalPlay(bool on);
+    bool playing() const { return hostPlaying.load() || internalPlay.load(); }
+    std::atomic<bool> internalPlay{false}, hostPlaying{false};
+    std::atomic<bool> dawMode{false};               /* DAW: the sequencer quiet, MIDI notes play the tracks */
+    std::atomic<bool> liveRec{false};               /* REC + PLAY: pads played go into the pattern */
+    std::atomic<bool> fillHeld{false};
+    std::atomic<uint32_t> mutes{0};
+
+    /* ---- the user's samples: slots 17..127 (WAV / AIFF / FLAC / MP3 / OGG; the path saved with the project) */
+    int loadSample(const juce::File &f, int slot = -1);   /* the slot it went into, -1: not a sound file */
+    juce::String slotName(int slot) const;
+    juce::String samplePath[hz::NSLOT];
+
+    /* ---- the panel's state (kept while it is closed) and what it shows */
+    std::atomic<float> uiScale{0.7f};
+    std::atomic<bool> uiScaleSet{false};
+    std::atomic<int> selTrack{0};
+    std::atomic<int> stepNow[hz::NTR];
+    std::atomic<juce::uint32> flashUntil[hz::NTR];
+    std::atomic<float> level[hz::NVOICE];
+    void panic() { engine->panicReq.store(true); }
+    int patternVersion() const { return patVersion.load(); }   /* every sound and effect tail off, now */
+    /* the step each track last really played (its condition true), and how many hits so far: the STUDIO lights it */
+    int firedStep(int t) const { return engine->fired[t].load(); }
+    uint32_t firedNum(int t) const { return engine->firedCount[t].load(); }
+    std::atomic<float> mainLevel{0.0f}, gainReduction{0.0f};
+    std::atomic<float> bpmNow{120.0f};
+    std::atomic<int> patSteps{16};                   /* the playing pattern's length (steps of 1/16) */
+    std::atomic<int> patPos{0};                      /* where it is in it */
+
+private:
+    static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
+    static BusesProperties buses();
+    std::unique_ptr<hz::Engine> engine;
+    std::vector<juce::RangedAudioParameter *> params;
+    mutable juce::SpinLock lock;
+    std::vector<hz::Pattern> pats;
+    std::atomic<int> patVersion{1};
+    int patVersionEngine = 0, patEngine = -1;
+    hz::PoolSound poolUi[hz::NPOOL];
+    std::atomic<int> poolVersion{1};
+    int poolVersionEngine = 0;
+    std::vector<float> kit;
+    double internalPpq = 0.0, patStartPpq = 0.0;
+    bool wasPlaying = false;
+    struct PadHit { int track; float vel; int note; };
+    juce::AbstractFifo hitFifo{64};
+    PadHit hits[64];
+    std::vector<float> outScratch;
+    std::vector<std::shared_ptr<hz::SampleData>> sampleStore;
+    float ccFilter = 0.0f;
+    std::atomic<int> currentPreset{0};
+    struct UserPreset { juce::String name; juce::File file; };
+    std::vector<UserPreset> userPresets;
+    int patternSteps(const hz::Pattern &p) const;
+    void switchTo(int i);
+    void handleMidi(const juce::MidiMessage &m);
+    juce::ValueTree projectTree() const;
+    void loadProject(const juce::ValueTree &t);
+    void factoryProject(int i);
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(HzProcessor)
+};
