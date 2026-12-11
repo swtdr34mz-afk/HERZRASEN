@@ -77,6 +77,7 @@ enum Global {
     G_FIX, G_FIXVEL,                    /* FIXED VELOCITY for the pads */
     G_CLICK, G_CLKVOL,                  /* the click track */
     G_QUANT,                            /* live recording: on the step (ON) or with its micro timing (OFF) */
+    G_AGE,                              /* the circuit's age: drift, saturation, supply sag, crosstalk, hiss */
     NGLOBAL
 };
 constexpr int NFXLFODST = G_FL_SPD;   /* the FX LFO's destinations: delay, reverb, distortion, compressor */

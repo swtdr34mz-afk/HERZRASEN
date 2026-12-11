@@ -1181,6 +1181,7 @@ Panel::Slot Panel::slot(int k) const
         case 2: return gS(G_CLICK, "CLK");
         case 3: return gS(G_CLKVOL, "CVL");
         case 4: return gS(G_QUANT, "QNT");
+        case 5: return gS(G_AGE, "AGE");
         default: return {};
         }
     default: return {};

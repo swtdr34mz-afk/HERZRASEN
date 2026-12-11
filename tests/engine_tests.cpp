@@ -395,6 +395,30 @@ int main()
         const Out o = run(*e, SR, 1.99f, tr);
         CHECK(onsets(o, SR) == (on ? 4 : 0) && o.finite, "click %d: %d hits", on, onsets(o, SR));
     }
+    /* the circuit's age at full: still finite, safe, and every voice stops when its sound is gone */
+    {
+        auto e = fresh(SR);
+        e->setParam(gidx(G_AGE), 1.0f);
+        for (int t = 0; t < NTR; ++t) e->hit(t, 1.0f);
+        const Out o = run(*e, SR, 8.0f);
+        int act = 0;
+        for (int v = 0; v < NTR; ++v) act += e->voiceAt(v).active ? 1 : 0;
+        CHECK(o.finite && o.peak <= 0.709f && act == 0, "age 1: finite %d peak %.3f, %d voices left", o.finite, o.peak, act);
+    }
+    /* an accent drives the voice: a longer tail than the same hit without */
+    {
+        float tail[2];
+        for (int a = 0; a < 2; ++a) {
+            auto e = fresh(SR);
+            shortKit(*e);
+            e->setParam(gidx(G_ACCENT), 1.0f);
+            e->pat.t[T_SD].s[0].type = TRIG_NOTE;
+            e->pat.t[T_SD].s[0].accent = (uint8_t)a;
+            const Out o = run(*e, SR, 0.6f, tr);
+            tail[a] = rms(o, SR, 0.06f, 0.14f);
+        }
+        CHECK(tail[1] > tail[0] * 1.3f, "accent tail %.4f vs %.4f", tail[1], tail[0]);
+    }
     std::printf("%d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }

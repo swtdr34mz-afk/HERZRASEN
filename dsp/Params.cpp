@@ -289,6 +289,7 @@ const std::vector<ParamDef> &params()
     g(G_CLICK, "click", "Click Track", "CLK", 0.0f, K_ONOFF, 2, ONOFF);
     g(G_CLKVOL, "click_vol", "Click Volume", "CVL", 0.6f, K_U);
     g(G_QUANT, "rec_quant", "Live Rec Quantize", "QNT", 0.0f, K_ONOFF, 2, ONOFF);
+    g(G_AGE, "age", "Circuit Age", "AGE", 0.35f, K_U);
     return v;
 }
 

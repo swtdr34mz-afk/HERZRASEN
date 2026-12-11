@@ -119,6 +119,7 @@ struct VoiceCoef {   /* a voice's coefficients for one chunk */
     float k[8] = {};
     int ftype = 0;
     float cut = 20000.0f, res = 0, fenvAmt = 0, fAtk = 0, fDec = 0, fSus = 0, fRel = 0;
+    float satG = 1.0f, hiss = 0.0f, xtalk = 0.0f;
     float aAtk = 0, aHld = 1e9f, aDec = 1;
     float ovr = 0, vol = 1, panL = 1, panR = 1, sDel = 0, sRev = 0;
     double sRate = 1, sA = 0, sB = 0;
@@ -155,6 +156,10 @@ struct Voice {
     int chipI = 0;
     /* the unit's own parts and the hit's spread */
     float tolTune = 1.0f, tolDec = 1.0f, hitTune = 1.0f, hitDec = 1.0f;
+    float tolCut = 1.0f, tolLev = 1.0f, tolSat = 1.0f;   /* this voice's parts */
+    float drift = 0.0f, driftTo = 0.0f, driftLeft = 0.0f;   /* its slow wander (cents) */
+    float acc = 0.0f;               /* the trig's accent: the whole voice driven harder */
+    float satPrev = 0.0f, odPrev = 0.0f, xtalk = 0.0f, clean = 0.0f;
     /* the sample layer */
     const SampleData *smp = nullptr;
     double spos = 0.0;
@@ -285,6 +290,8 @@ private:
     float fxEff(int g) const;
     float fxMod[NGLOBAL] = {};
     double lastBpm = 120.0;
+    float warm = 1.0f;                  /* 1 just switched on .. 0 warmed up (about two minutes) */
+    float load = 0.0f;                  /* how hard the supply works right now (0..1) */
     double clkPh = 0.0;                 /* the click track */
     float clkEnv = 0.0f, clkF = 1000.0f;
     void startSlide(int track, int stepI);

@@ -54,6 +54,15 @@ namespace
 constexpr float TWO_PI = 6.28318530718f;
 constexpr int CHUNK = 32, MAXBLOCK = 512;
 const float NaN = std::numeric_limits<float>::quiet_NaN();
+/* tanh without the aliasing: the slope of its antiderivative (log cosh) between this sample and the last */
+inline float logCosh(float x) { const float a = std::fabs(x); return a + std::log1p(std::exp(-2.0f * a)) - 0.69314718f; }
+inline float satAA(float x, float &prev)
+{
+    const float d = x - prev;
+    const float y = std::fabs(d) > 1.0e-4f ? (logCosh(x) - logCosh(prev)) / d : std::tanh(0.5f * (x + prev));
+    prev = x;
+    return y;
+}
 inline float clamp01(float x) { return x < 0.0f ? 0.0f : (x > 1.0f ? 1.0f : x); }
 inline float co(float tau, float sr) { return std::exp(-1.0f / (std::max(tau, 1.0e-5f) * sr)); }
 inline float envT(float x) { return x < 0.003f ? 0.0f : 0.001f * std::pow(4000.0f, x); }   /* 0 .. 4 s */
@@ -135,6 +144,9 @@ void Engine::prepare(float sampleRate)
         /* this unit's parts: a little off, each voice its own way */
         v.tolTune = 1.0f + 0.006f * r();
         v.tolDec = 1.0f + 0.05f * r();
+        v.tolCut = 1.0f + 0.04f * r();
+        v.tolLev = 1.0f + 0.05f * r();
+        v.tolSat = 1.0f + 0.25f * r();
         for (float &l : v.lock) l = NaN;
     }
     dlyL.assign((size_t)(sr * 8.5f), 0.0f);
@@ -342,6 +354,7 @@ void Engine::trigger(int track, float vel, int note, float lenSec, const Step *s
         for (const auto &l : s->lock) if (l.p < NLOCKABLE) v.lock[l.p] = l.v;
     std::memcpy(lockNow[track], v.lock, sizeof v.lock);
     v.vel = clamp01(vel) * (vel > 1.0f ? vel : 1.0f);
+    v.acc = s && s->accent ? gp(G_ACCENT) : 0.0f;
     v.pitch = std::exp2((float)note / 12.0f);
     v.gate = true;
     v.gateLeft = std::max(0.001f, lenSec);
@@ -356,7 +369,10 @@ void Engine::trigger(int track, float vel, int note, float lenSec, const Step *s
         for (float &y : v.y) y = 0.0f;
         v.f1.reset(); v.f2.reset(); v.f3.reset();
         v.burst = 0; v.burstAt = 0.0f; v.hold = 0.0f; v.crush = 0.0f; v.chipT = 0.0f; v.chipI = 0;
-        v.hitTune = 1.0f + 0.0025f * v.noise();
+        /* the hit's own tuning: a hair off each time, the voice's slow drift, sharper while it is cold */
+        const float age = gp(G_AGE);
+        v.hitTune = (1.0f + 0.0025f * v.noise()) * std::exp2((v.drift * (0.3f + 1.4f * age) + 9.0f * warm * age) / 1200.0f)
+                    * (1.0f + 0.012f * v.acc);   /* an accent bends it up a little, like the 808's */
         v.hitDec = 1.0f + 0.03f * v.noise();
     }
     /* the sample */
@@ -509,9 +525,15 @@ void Engine::voiceBlock(Voice &v)
     b.aAtk = envT(eff(v, TP_A_ATK));
     const float h = eff(v, TP_A_HLD);
     b.aHld = h >= 0.995f ? 1.0e9f : envT(h);
-    b.aDec = co(decT(eff(v, TP_A_DEC)) * 0.6f, sr);
-    b.ovr = eff(v, TP_A_OVR);
-    b.vol = eff(v, TP_A_VOL) * 1.25f;
+    /* an accent drives the whole voice: a longer decay, more drive */
+    b.aDec = co(decT(eff(v, TP_A_DEC)) * 0.6f * v.tolDec * (1.0f + 0.45f * v.acc), sr);
+    b.ovr = clamp01(eff(v, TP_A_OVR) + 0.22f * v.acc);
+    b.vol = eff(v, TP_A_VOL) * 1.25f * v.tolLev;
+    b.cut *= v.tolCut;
+    const float age = gp(G_AGE);
+    b.satG = (1.15f + 1.7f * age) * v.tolSat + 0.8f * v.acc;   /* the transistor VCA */
+    b.hiss = 0.00045f * age * age;
+    b.xtalk = 0.006f * age;
     const float pan = eff(v, TP_A_PAN);
     b.panL = std::cos(pan * 1.5707963f) * 1.41421356f;
     b.panR = std::sin(pan * 1.5707963f) * 1.41421356f;
@@ -581,7 +603,7 @@ float Engine::voiceTick(Voice &v, const float *)
     /* the overdrive */
     if (b.ovr > 0.003f) {
         const float g = 1.0f + b.ovr * 14.0f;
-        x = std::tanh(g * x + 0.08f * b.ovr) - std::tanh(0.08f * b.ovr);
+        x = satAA(g * x + 0.08f * b.ovr, v.odPrev) - std::tanh(0.08f * b.ovr);
         x *= 1.0f / (0.75f + 0.25f * std::sqrt(g));
     }
     /* the filter envelope: attack, decay to sustain while the note lasts, then release */
@@ -638,7 +660,17 @@ float Engine::voiceTick(Voice &v, const float *)
     case 2: v.aenv *= b.aDec; break;
     default: break;
     }
-    y *= v.aenv * b.vol;
+    y *= v.aenv;
+    /* the transistor VCA: soft, a little lopsided, harder with the circuit's age, the supply sagging under load;
+       antiderivative anti-aliased, so the drive stays smooth up high */
+    {
+        const float g = b.satG * (1.0f - 0.08f * load * gp(G_AGE));
+        y = satAA(g * y + 0.04f * y * y * g, v.satPrev) / g;
+    }
+    /* the circuit's own hiss, through the VCA, and a hair of its neighbour leaking in */
+    v.clean = y * b.vol;   /* (without the hiss: what tells the voice it has gone quiet) */
+    y += (v.noise() * b.hiss + v.xtalk * b.xtalk) * v.aenv;
+    y *= b.vol;
     v.t += v.dt;
     return y;
 }
@@ -684,6 +716,19 @@ void Engine::process(float *L, float *R, int n, const Transport &tr, float *cons
         for (int c0 = 0; c0 < m; c0 += CHUNK) {
             const int c1 = std::min(m, c0 + CHUNK);
             runLfos(c1 - c0, t2);
+            /* the analog part: warming up, each voice wandering slowly, the supply's load, the crosstalk */
+            {
+                const float sec = (float)(c1 - c0) / sr;
+                warm *= std::exp(-sec / 40.0f);
+                float ld = 0.0f;
+                for (auto &v : voice) {
+                    v.driftLeft -= sec;
+                    if (v.driftLeft <= 0.0f) { v.driftTo = 4.0f * v.noise(); v.driftLeft = 1.5f + 3.0f * v.uni(); }
+                    v.drift += (v.driftTo - v.drift) * std::min(1.0f, sec * 0.6f);
+                    if (v.active) ld += v.aenv * v.vel;
+                }
+                load = std::min(1.0f, ld / 4.0f);
+            }
             for (auto &v : voice) if (v.active) { runSlide(v, (float)(c1 - c0) / sr); voiceBlock(v); }
             for (int i = c0; i < c1; ++i) {
                 while (ei < evs.size() && evs[ei].pos <= i) {
@@ -696,6 +741,7 @@ void Engine::process(float *L, float *R, int n, const Transport &tr, float *cons
                     Voice &v = voice[vi];
                     if (!v.active && v.tailFade <= 0.0f) continue;
                     const int oi = v.track >= 0 ? TR_VOICE[v.track] : 0;   /* its output pair */
+                    v.xtalk = voice[(vi + 1) % NTR].tailOut;   /* the neighbour's last sample */
                     float y = v.active ? voiceTick(v, nullptr) : 0.0f;
                     if (v.tailFade > 0.0f) {
                         y += v.tailOut * v.tailFade;
@@ -711,7 +757,7 @@ void Engine::process(float *L, float *R, int n, const Transport &tr, float *cons
                     peak[oi] = std::max(peak[oi], std::fabs(y));
                     /* a voice that has gone quiet stops (no work when nothing plays) */
                     if (v.active) {
-                        if (v.srcAbs < 5.0e-5f && std::fabs(y) < 5.0e-5f && v.t > 0.05f + b.aAtk && !(v.sOn && b.sLoop) && !v.s2On) v.quiet += v.dt;
+                        if (v.srcAbs < 5.0e-5f && std::fabs(v.clean) < 5.0e-5f && v.t > 0.05f + b.aAtk && !(v.sOn && b.sLoop) && !v.s2On) v.quiet += v.dt;
                         else v.quiet = 0.0f;
                         if (v.quiet > 0.08f || (v.astage == 2 && v.aenv < 1.0e-5f)) v.active = false;
                     }
