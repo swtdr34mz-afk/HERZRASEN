@@ -6,6 +6,7 @@
  * stereo outs (one per voice, as on the hardware's back). */
 #pragma once
 #include <juce_audio_utils/juce_audio_utils.h>
+#include <array>
 #include <atomic>
 #include <limits>
 #include "Engine.h"
@@ -62,6 +63,15 @@ public:
     hz::Pattern current() const { return pattern(curPat.load()); }
     void setPattern(int i, const hz::Pattern &p);
     void editCurrent(const std::function<void(hz::Pattern &)> &f);
+    /* undo / redo of the pattern edits (the message thread's; quick runs of edits are one step) */
+    bool undo();
+    bool redo();
+    std::vector<std::pair<int, hz::Pattern>> undoStack, redoStack;
+    juce::uint32 lastUndoPush = 0;
+    /* the eight encoders' parameters right now (the panel's page): MIDI CC 16-23 turn them */
+    std::array<std::atomic<int>, 8> encParam{};
+    /* the current pattern as a MIDI file (General MIDI drums), for dragging into the DAW */
+    juce::File writePatternMidi() const;
     bool patternEmpty(int i) const;
     std::atomic<int> curPat{0};        /* the pattern that plays and is edited */
     std::atomic<int> nextPat{-1};      /* queued: it takes over at the end of the current one (or now: DIRECT JUMP) */
@@ -73,6 +83,15 @@ public:
 
     /* ---- the kit: as it was loaded or saved (RELOAD brings it back), CONTROL ALL */
     void storeKit();
+    /* KIT MORPH: the knobs as they are (A) and a second kit (B), the fader between them */
+    std::vector<float> morphB;
+    std::atomic<float> morph{0.0f};
+    void storeMorphB();
+    /* MUTATE: the track's pattern and sound varied a little (undoable) */
+    void mutateTrack(int t, float amount);
+    /* a kit as a file: every track's sound and the FX */
+    bool exportKit(const juce::File &f) const;
+    bool importKit(const juce::File &f);
     void reloadKit();
     void controlAll(int tp, float delta);   /* the same knob on every track, by delta */
 

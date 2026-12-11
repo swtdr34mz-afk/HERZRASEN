@@ -17,9 +17,14 @@
 
 namespace hzui
 {
-class Panel : public juce::Component, private juce::Timer
+class Panel : public juce::Component, public juce::FileDragAndDropTarget, private juce::Timer
 {
 public:
+    /* the computer keyboard as a second hand; a WAV dropped on a pad loads into its track */
+    bool keyPressed(const juce::KeyPress &k) override;
+    bool isInterestedInFileDrag(const juce::StringArray &files) override;
+    void filesDropped(const juce::StringArray &files, int x, int y) override;
+    void paintLocks(int stepKey);   /* a held step dragged over others: its locks painted onto them */
     static constexpr int W = 1600, H = 910;
     explicit Panel(HzProcessor &);
     ~Panel() override;
@@ -100,6 +105,7 @@ private:
     std::vector<std::unique_ptr<juce::Component>> parts;
     std::vector<Encoder *> encoders;
     std::vector<Key *> keys;
+    Key *yesK = nullptr, *noK = nullptr;
     std::vector<Pad *> pads;
     std::vector<StepKey *> steps;
     std::vector<Knob *> knobs;

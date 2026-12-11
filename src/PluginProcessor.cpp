@@ -45,6 +45,7 @@ juce::AudioProcessor::BusesProperties HzProcessor::buses()
 HzProcessor::HzProcessor()
     : AudioProcessor(buses()), apvts(*this, nullptr, "HERZRASEN", createLayout()), engine(std::make_unique<Engine>())
 {
+    for (auto &e : encParam) e.store(-1);
     params.resize((size_t)numParams());
     for (int p = 0; p < numParams(); ++p)
         params[(size_t)p] = apvts.getParameter(hz::params()[(size_t)p].id);
@@ -106,10 +107,83 @@ void HzProcessor::setPattern(int i, const Pattern &p)
 void HzProcessor::editCurrent(const std::function<void(Pattern &)> &f)
 {
     {
+        const auto now = juce::Time::getMillisecondCounter();
+        const int cp = curPat.load();
+        if (undoStack.empty() || now - lastUndoPush > 500 || undoStack.back().first != cp) {
+            undoStack.emplace_back(cp, pattern(cp));
+            if (undoStack.size() > 64) undoStack.erase(undoStack.begin());
+            redoStack.clear();
+        }
+        lastUndoPush = now;
+    }
+    {
         const juce::SpinLock::ScopedLockType l(lock);
         f(pats[(size_t)curPat.load()]);
     }
     ++patVersion;
+}
+
+bool HzProcessor::undo()
+{
+    if (undoStack.empty()) return false;
+    const auto [i, p] = undoStack.back();
+    undoStack.pop_back();
+    redoStack.emplace_back(i, pattern(i));
+    {
+        const juce::SpinLock::ScopedLockType l(lock);
+        pats[(size_t)i] = p;
+    }
+    ++patVersion;
+    lastUndoPush = 0;
+    return true;
+}
+
+bool HzProcessor::redo()
+{
+    if (redoStack.empty()) return false;
+    const auto [i, p] = redoStack.back();
+    redoStack.pop_back();
+    undoStack.emplace_back(i, pattern(i));
+    {
+        const juce::SpinLock::ScopedLockType l(lock);
+        pats[(size_t)i] = p;
+    }
+    ++patVersion;
+    lastUndoPush = 0;
+    return true;
+}
+
+juce::File HzProcessor::writePatternMidi() const
+{
+    const Pattern p = current();
+    const double bpm = 30.0 + value(gidx(G_TEMPO)) * 270.0;
+    juce::MidiMessageSequence seq;
+    const int tpq = 96;
+    int maxLen = 16;
+    for (int t = 0; t < NTR; ++t) {
+        const auto &ts = p.t[t];
+        const int len = juce::jmax(1, (int)ts.length);
+        const double stepT = tpq * 0.25 / SPEED_VALUES[juce::jmin((int)ts.speed, 6)];
+        maxLen = juce::jmax(maxLen, (int)std::lround(len * stepT / (tpq * 0.25)));
+        for (int i = 0; i < len; ++i) {
+            const Step &s = ts.s[i];
+            if (s.type != TRIG_NOTE || s.mute) continue;
+            const double at = (i + s.micro / 24.0) * stepT;
+            const int vel = s.vel == 255 ? (int)std::lround(value(pidx(t, TP_T_VEL)) * 127.0f) : (int)s.vel;
+            seq.addEvent(juce::MidiMessage::noteOn(10, TR_NOTE[t], (juce::uint8)juce::jlimit(1, 127, vel)), juce::jmax(0.0, at));
+            seq.addEvent(juce::MidiMessage::noteOff(10, TR_NOTE[t]), juce::jmax(0.0, at) + stepT * 0.5);
+        }
+    }
+    seq.addEvent(juce::MidiMessage::tempoMetaEvent((int)std::lround(60000000.0 / bpm)), 0.0);
+    seq.updateMatchedPairs();
+    juce::MidiFile mf;
+    mf.setTicksPerQuarterNote(tpq);
+    mf.addTrack(seq);
+    const auto f = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("HERZRASEN pattern " + juce::String(curPat.load() + 1) + ".mid");
+    f.deleteFile();
+    juce::FileOutputStream os(f);
+    if (os.openedOk()) mf.writeTo(os);
+    return f;
 }
 
 bool HzProcessor::patternEmpty(int i) const
@@ -245,6 +319,13 @@ void HzProcessor::prepareToPlay(double sampleRate, int)
 
 void HzProcessor::handleMidi(const juce::MidiMessage &m)
 {
+    if (m.isController() && m.getControllerNumber() >= 16 && m.getControllerNumber() <= 23) {
+        /* CC 16-23: the eight encoders, whatever page the panel shows */
+        const int p = encParam[(size_t)(m.getControllerNumber() - 16)].load();
+        if (p >= 0 && p < (int)params.size() && params[(size_t)p] != nullptr)
+            params[(size_t)p]->setValueNotifyingHost((float)m.getControllerValue() / 127.0f);
+        return;
+    }
     if (m.isController() && m.getControllerNumber() == 74) {
         /* (CC 74 moves every filter around where its knob stands: it never takes the knob away) */
         ccFilter = ((float)m.getControllerValue() - 64.0f) / 64.0f;
@@ -341,6 +422,7 @@ void HzProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuffe
     /* the scenes and the macros (an active scene sets its knobs; the macros push theirs, scaled by QUICK PERF) */
     const int sc = sceneOn.load();
     const float qp = quickPerf.load();
+    const float mo = morphB.empty() ? 0.0f : morph.load();
     for (int tr_ = 0; tr_ < NTR; ++tr_)
         for (int q = 0; q < NLOCKABLE; ++q) {
             e.sceneVal[tr_][q] = sc >= 0 ? scene[sc][tr_][q] : NaNf;
@@ -349,6 +431,7 @@ void HzProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuffe
                 const float a = perfAmt[m].load();
                 if (a > 0.0f && perf[m][tr_][q] != 0.0f) add += perf[m][tr_][q] * a * qp;
             }
+            if (mo > 0.0f) add += mo * (morphB[(size_t)pidx(tr_, q)] - value(pidx(tr_, q)));   /* KIT MORPH */
             e.perfAdd[tr_][q] = add;
         }
     e.fill.store(fillHeld.load());
@@ -584,12 +667,71 @@ void HzProcessor::loadProject(const juce::ValueTree &t)
     storeKit();
 }
 
+void HzProcessor::storeMorphB()
+{
+    std::vector<float> b((size_t)(NTR * NTP));
+    for (int i = 0; i < NTR * NTP; ++i) b[(size_t)i] = value(i);
+    morphB = b;
+}
+
+void HzProcessor::mutateTrack(int t, float amt)
+{
+    juce::Random r;
+    /* the pattern: a few trigs move, some appear, some go; the velocities shift */
+    editCurrent([&](Pattern &p) {
+        auto &ts = p.t[t];
+        const int len = juce::jmax(1, (int)ts.length);
+        for (int i = 0; i < len; ++i) {
+            Step &s = ts.s[i];
+            const float x = r.nextFloat();
+            if (s.type == TRIG_NOTE) {
+                if (x < 0.12f * amt) s.clear();
+                else if (x < 0.3f * amt) { const int j = (i + (r.nextBool() ? 1 : len - 1)) % len; if (ts.s[j].type == TRIG_NONE) { ts.s[j] = s; s.clear(); } }
+                else if (x < 0.6f * amt) s.vel = (uint8_t)juce::jlimit(20, 127, (s.vel == 255 ? 100 : (int)s.vel) + r.nextInt(41) - 20);
+            } else if (s.type == TRIG_NONE && x < 0.08f * amt) {
+                s.type = TRIG_NOTE;
+                s.vel = (uint8_t)(50 + r.nextInt(60));
+            }
+        }
+    });
+    /* the sound: the machine's knobs, the filter and the decay nudged */
+    const int TPS[11] = {TP_SRC0, TP_SRC0 + 1, TP_SRC0 + 2, TP_SRC0 + 3, TP_SRC0 + 4, TP_SRC0 + 5, TP_SRC0 + 6, TP_SRC0 + 7, TP_F_FRQ, TP_F_RES, TP_A_DEC};
+    for (int q : TPS) {
+        const int pi = pidx(t, q);
+        setValue(pi, juce::jlimit(0.0f, 1.0f, value(pi) + (r.nextFloat() - 0.5f) * 0.16f * amt));
+    }
+}
+
+bool HzProcessor::exportKit(const juce::File &f) const
+{
+    juce::XmlElement x("HERZRASENKIT");
+    for (int p = 0; p < numParams(); ++p) {
+        const auto &d = hz::params()[(size_t)p];
+        if (d.track < 0 && d.tp >= G_ACCENT) continue;   /* (the kit: the tracks' sounds and the FX) */
+        x.setAttribute(juce::String(d.id), value(p));
+    }
+    return x.writeTo(f);
+}
+
+bool HzProcessor::importKit(const juce::File &f)
+{
+    auto x = juce::XmlDocument::parse(f);
+    if (x == nullptr || !x->hasTagName("HERZRASENKIT")) return false;
+    for (int p = 0; p < numParams(); ++p) {
+        const auto &d = hz::params()[(size_t)p];
+        if (x->hasAttribute(juce::String(d.id))) setValue(p, (float)x->getDoubleAttribute(juce::String(d.id)));
+    }
+    return true;
+}
+
 void HzProcessor::getStateInformation(juce::MemoryBlock &destData)
 {
     auto t = projectTree();
     t.setProperty("ui", (double)uiScale.load(), nullptr);
     t.setProperty("uiSet", uiScaleSet.load(), nullptr);
     t.setProperty("sel", selTrack.load(), nullptr);
+    if (!morphB.empty()) t.setProperty("morphB", blob(morphB.data(), morphB.size() * sizeof(float)), nullptr);
+    t.setProperty("morph", (double)morph.load(), nullptr);
     t.setProperty("preset", currentPreset.load(), nullptr);
     if (auto xml = t.createXml()) copyXmlToBinary(*xml, destData);
 }
@@ -602,6 +744,11 @@ void HzProcessor::setStateInformation(const void *data, int sizeInBytes)
         uiScale.store((float)(double)t.getProperty("ui", 0.7));
         uiScaleSet.store((bool)t.getProperty("uiSet", false));
         selTrack.store(juce::jlimit(0, NTR - 1, (int)t.getProperty("sel", 0)));
+        morph.store((float)(double)t.getProperty("morph", 0.0));
+        if (t.hasProperty("morphB")) {
+            std::vector<float> b((size_t)(NTR * NTP));
+            if (unblob(t.getProperty("morphB").toString(), b.data(), b.size() * sizeof(float))) morphB = b;
+        }
         currentPreset.store((int)t.getProperty("preset", 0));
     }
 }

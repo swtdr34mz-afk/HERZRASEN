@@ -12,7 +12,7 @@ const juce::Colour YELLOW(0xffd4e2ee), AMBER(0xff84ff40);
 
 juce::Rectangle<float> Bar::box(int b) const
 {
-    static const float X[NB][2] = {{14, 40}, {60, 40}, {110, 430}, {552, 90}, {1486, 46}, {1540, 46}};
+    static const float X[NB][2] = {{14, 40}, {60, 40}, {110, 430}, {552, 90}, {1486, 46}, {1540, 46}, {1176, 104}, {1290, 92}};
     return {X[b][0], 7.0f, X[b][1], (float)H - 14.0f};
 }
 
@@ -60,7 +60,8 @@ void Bar::paint(juce::Graphics &g)
         g.setColour(juce::Colour(0xffeae2d2));
         g.setFont(font(17.0f, true));
         juce::String t = b == B_PREV ? juce::String::fromUTF8("\xe2\x97\x80") : b == B_NEXT ? juce::String::fromUTF8("\xe2\x96\xb6")
-                         : b == B_SAVE ? "SAVE" : b == B_SMALLER ? "A-" : "A+";
+                         : b == B_SAVE ? "SAVE" : b == B_SMALLER ? "A-" : b == B_BIGGER ? "A+"
+                         : b == B_STUDIO ? (studio ? "PANEL" : "STUDIO") : juce::String::fromUTF8("MIDI \xe2\x86\x97");
         g.drawFittedText(t, r.toNearestInt(), juce::Justification::centred, 1, 0.8f);
     }
     g.setColour(YELLOW);
@@ -69,7 +70,7 @@ void Bar::paint(juce::Graphics &g)
     g.drawText("SIZE", juce::Rectangle<float>(1410, 0, 66, (float)H), juce::Justification::centredRight);
     g.setColour(juce::Colour(0xff8f8676));
     g.setFont(font(13.0f, false));
-    g.drawText(juce::String::fromUTF8("right-click a step: lock it  \xc2\xb7  right-click an encoder: MIDI learn"), juce::Rectangle<float>(760, 0, 490, (float)H), juce::Justification::centredLeft);
+    g.drawText(juce::String::fromUTF8("right-click a step: lock it  \xc2\xb7  keys: pads, space"), juce::Rectangle<float>(760, 0, 400, (float)H), juce::Justification::centredLeft);
 }
 
 void Bar::presetMenu()
@@ -147,6 +148,7 @@ void Bar::mouseDown(const juce::MouseEvent &e)
     case B_SAVE: saveDialog(); break;
     case B_SMALLER: if (onSize) onSize(-0.1f); break;
     case B_BIGGER: if (onSize) onSize(0.1f); break;
+    case B_STUDIO: studio = !studio; if (onStudio) onStudio(); break;
     default: break;
     }
     timerCallback();
@@ -154,11 +156,23 @@ void Bar::mouseDown(const juce::MouseEvent &e)
 }
 } // namespace hzui
 
+/* MIDI: drag the pattern out of here into the DAW */
+void hzui::Bar::mouseDrag(const juce::MouseEvent &e)
+{
+    if (dragging || !box(B_MIDI).contains(e.mouseDownPosition)) return;
+    dragging = true;
+    const auto f = proc.writePatternMidi();
+    juce::DragAndDropContainer::performExternalDragDropOfFiles({f.getFullPathName()}, false, this, [this] { dragging = false; });
+}
+
 HzEditor::HzEditor(HzProcessor &p) : AudioProcessorEditor(p), proc(p), panel(p)
 {
     addAndMakeVisible(bar);
     addAndMakeVisible(holder);
     holder.addAndMakeVisible(panel);
+    holder.addChildComponent(studio);
+    bar.onStudio = [this] { studio.setVisible(bar.studio); panel.setVisible(!bar.studio); if (!bar.studio) panel.grabKeyboardFocus(); };
+    if (std::getenv("HZ_STUDIO") != nullptr) { bar.studio = true; bar.onStudio(); }   /* (the snapshot tool's) */
     zoom = std::make_unique<szoom::Driver>(holder, panel, (float)hzui::Panel::W, (float)hzui::Panel::H, juce::Colour(0xffa8161a),
                                            juce::Colour(0xff0b0a12), &panel.sharp);
     zoom->setSections(panel.zoomSections());
@@ -211,8 +225,10 @@ void HzEditor::resized()
     bar.setBounds(0, 0, hzui::Panel::W, hzui::Bar::H);
     holder.setBounds(0, barH, getWidth(), juce::jmax(1, getHeight() - barH));
     panel.setBounds(0, 0, hzui::Panel::W, hzui::Panel::H);
+    studio.setBounds(0, 0, hzui::Panel::W, hzui::Panel::H);
     if (zoom)
         zoom->resized();
+    studio.setTransform(panel.getTransform());
     if (!sized)
         return;
     proc.uiScale = s;

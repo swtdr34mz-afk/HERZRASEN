@@ -77,6 +77,7 @@ set(HZ_SOURCES
     src/ui/Panel.cpp
     src/ui/Render.cpp
     src/ui/Art.cpp
+    src/ui/Studio.cpp
     src/Presets.cpp
     dsp/Engine.cpp
     dsp/Machines.cpp

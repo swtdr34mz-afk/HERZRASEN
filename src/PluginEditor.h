@@ -12,6 +12,7 @@
 #include "PluginProcessor.h"
 #include "SectionZoom.h"
 #include "ui/Panel.h"
+#include "ui/Studio.h"
 
 namespace hzui
 {
@@ -28,11 +29,15 @@ public:
     void mouseDown(const juce::MouseEvent &) override;
     void mouseMove(const juce::MouseEvent &) override { repaint(); }
     void mouseExit(const juce::MouseEvent &) override { repaint(); }
+    void mouseDrag(const juce::MouseEvent &) override;
     std::function<void(float)> onSize;           /* A- / A+ */
+    std::function<void()> onStudio;              /* PANEL / STUDIO */
+    bool studio = false;
     void poll() { timerCallback(); }
 
 private:
-    enum { B_PREV, B_NEXT, B_PRESET, B_SAVE, B_SMALLER, B_BIGGER, NB };
+    enum { B_PREV, B_NEXT, B_PRESET, B_SAVE, B_SMALLER, B_BIGGER, B_STUDIO, B_MIDI, NB };
+    bool dragging = false;
     juce::Rectangle<float> box(int b) const;
     void timerCallback() override;
     void presetMenu();
@@ -60,11 +65,12 @@ private:
     hzui::Bar bar{proc};
     juce::Component holder;                       /* (the panel's place, under the bar: the zoom works in it) */
     hzui::Panel panel;
+    hzui::Studio studio{proc};
     std::unique_ptr<szoom::Driver> zoom;
     bool sized = false;
 private:
     /* tooltips (the control under the mouse: its name and the manual's line) and the ? button (SwtdHelp.h) */
-    swtd::Tips tips { this, "t000r", kTips };
+    swtd::Tips tips { this, "herzrasen", kTips };
     swtd::ValueEntry values { this, tips };     /* Cmd/Ctrl-click a control: type its value */
-    swtd::HelpButton help { "t000r" };
+    swtd::HelpButton help { "herzrasen" };
 };

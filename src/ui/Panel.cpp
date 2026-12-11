@@ -629,6 +629,12 @@ struct Panel::StepKey : juce::Component
     void mouseDrag(const juce::MouseEvent &e) override
     {
         if (!longDone && juce::Time::getMillisecondCounter() - downAt > 350) { longDone = true; panel.stepClick(i, e.mods, true); }
+        /* the held step dragged over the others: its locks painted onto each */
+        if (longDone && panel.heldStep >= 0) {
+            const auto pt = e.getEventRelativeTo(&panel).position.toInt();
+            for (int j = 0; j < 16; ++j)
+                if (panel.steps[j] != this && panel.steps[j]->getBounds().reduced(12).contains(pt)) panel.paintLocks(j);
+        }
     }
     void mouseUp(const juce::MouseEvent &e) override
     {
@@ -878,6 +884,7 @@ struct Panel::Display : juce::Component
 Panel::Panel(HzProcessor &p) : proc(p)
 {
     build();
+    setWantsKeyboardFocus(true);
     startTimerHz(30);
 }
 Panel::~Panel() { stopTimer(); }
@@ -955,6 +962,7 @@ void Panel::build()
         rtrg = !rtrg; message(rtrg ? "RETRIG PADS ON" : "RETRIG PADS OFF", "A HELD PAD REPEATS IN 1/16"); };
     /* YES / NO, the arrows */
     auto *yes = key(828.0f, 392.0f, 46.0f, 36.0f, "YES");
+    yesK = yes;
     yes->onDown = [this](const juce::ModifierKeys &) {
         if (heldStep >= 0) {
             const int s = proc.saveStepAsSound(sel(), heldStep);
@@ -967,6 +975,7 @@ void Panel::build()
         message("KIT SAVED");
     };
     auto *no = key(828.0f, 466.0f, 46.0f, 36.0f, "NO");
+    noK = no;
     no->onDown = [this](const juce::ModifierKeys &m) {
         if (func(m)) { proc.reloadKit(); message("KIT RELOADED"); funcLatch = false; return; }
         if (stepRec) {   /* STEP RECORDING: a rest (the trig there goes) */
@@ -1440,6 +1449,64 @@ void Panel::stepClick(int i, const juce::ModifierKeys &m, bool longPress)
     });
 }
 
+void Panel::paintLocks(int j)
+{
+    const int t = sel(), from = heldStep, to = stepPage * 16 + j;
+    if (from < 0 || to == from) return;
+    proc.editCurrent([&](Pattern &p) {
+        const Step &a = p.t[t].s[from];
+        Step &b = p.t[t].s[to];
+        if (b.type == TRIG_NONE) b.type = TRIG_LOCK;
+        for (const auto &l : a.lock) if (l.p != 255) b.setLock(l.p, l.v);
+    });
+}
+
+bool Panel::isInterestedInFileDrag(const juce::StringArray &files)
+{
+    for (const auto &f : files) if (juce::File(f).hasFileExtension("wav;aif;aiff;flac;mp3;ogg")) return true;
+    return false;
+}
+
+void Panel::filesDropped(const juce::StringArray &files, int x, int y)
+{
+    int t = sel();
+    for (int i = 0; i < NTR; ++i)
+        if (pads[i]->getBounds().contains(x, y)) t = i;
+    const int slotI = proc.loadSample(juce::File(files[0]));
+    if (slotI < 0) { message("NOT A SOUND FILE"); return; }
+    proc.setValue(pidx(t, TP_S_SMP), choiceValue(slotI, NSLOT));
+    proc.setValue(pidx(t, TP_S_LEV), juce::jmax(proc.value(pidx(t, TP_S_LEV)), 0.8f));
+    proc.selTrack.store(t);
+    message("SAMPLE ON " + juce::String(TR_SHORT[t]), proc.slotName(slotI));
+}
+
+/* the keyboard: Z X C V / A S D F / Q W E R the pads as they lie, SPACE play / stop, 1-6 the pages, arrows, ENTER
+   YES, BACKSPACE NO, Ctrl/Cmd+Z undo, +Shift (or +Y) redo; Shift stays FUNC */
+bool Panel::keyPressed(const juce::KeyPress &k)
+{
+    const auto m = k.getModifiers();
+    const int c = k.getKeyCode();
+    if (m.isCommandDown() && (c == 'Z' || c == 'z' || c == 'Y' || c == 'y')) {
+        const bool r = c == 'Y' || c == 'y' || m.isShiftDown();
+        message((r ? proc.redo() : proc.undo()) ? (r ? "REDO" : "UNDO") : "NOTHING TO " + juce::String(r ? "REDO" : "UNDO"));
+        return true;
+    }
+    if (m.isCommandDown() || m.isAltDown()) return false;
+    if (k == juce::KeyPress::spaceKey) { transport(proc.playing() ? 2 : 1, {}); return true; }
+    if (k == juce::KeyPress::returnKey) { yesK->onDown(m); return true; }
+    if (k == juce::KeyPress::backspaceKey) { noK->onDown(m); return true; }
+    if (k == juce::KeyPress::leftKey) { arrow(3); return true; }
+    if (k == juce::KeyPress::rightKey) { arrow(2); return true; }
+    if (k == juce::KeyPress::upKey) { arrow(0); return true; }
+    if (k == juce::KeyPress::downKey) { arrow(1); return true; }
+    const juce::juce_wchar ch = juce::CharacterFunctions::toUpperCase(k.getTextCharacter());
+    static const char *const PADKEYS = "ZXCVASDFQWER";   /* bottom row 1-4, middle 5-8, top 9-12 */
+    for (int i = 0; i < 12; ++i)
+        if (ch == (juce::juce_wchar)PADKEYS[i]) { padDown(i, 0.85f, m); padUp(i); return true; }
+    if (ch >= '1' && ch <= '6') { pageKey((int)(ch - '1'), m); return true; }
+    return false;
+}
+
 void Panel::stepRecWrite(int track, float vel, int note)
 {
     if (proc.value(gidx(G_FIX)) > 0.5f) vel = proc.value(gidx(G_FIXVEL));
@@ -1552,6 +1619,7 @@ void Panel::loadSampleFor(int t)
 /* ---------------------------------------------------------------------------------------- the clock */
 void Panel::poll()
 {
+    for (int k = 0; k < 8; ++k) proc.encParam[(size_t)k].store(slot(k).param);
     for (auto *k : keys) k->update();
     const auto now = juce::Time::getMillisecondCounter();
     cur = proc.current();
