@@ -128,9 +128,6 @@ void drawName(juce::Graphics &g, float x, float cy)
     g.strokePath(p, juce::PathStrokeType(4.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     g.setColour(PURPLE_HOT);
     g.strokePath(p, juce::PathStrokeType(1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-    g.setColour(MINT.withAlpha(0.85f));
-    g.setFont(font(12.0f, false));
-    g.drawText("MKII", juce::Rectangle<float>(x0 + 52.0f, cy - 10.0f, 40.0f, 20.0f), juce::Justification::centredLeft, false);
 }
 
 /* a glow that stays inside its box: soft layers of a colour around a shape */
@@ -167,7 +164,7 @@ juce::AffineTransform seat(uint32_t seed, juce::Point<float> c, bool turn = true
 } // namespace
 
 /* ========================================================================================== Knob === */
-/* a knob bound to a parameter (MAIN VOLUME, TRACK LEVEL) or to QUICK PERF (param -1) */
+/* a knob bound to a parameter (MAIN VOLUME, TRACK LEVEL) or to the macro amount (param -1) */
 struct Panel::Knob : juce::Component
 {
     Panel &panel;
@@ -914,7 +911,7 @@ void Panel::build()
         proc.dawMode.store(!proc.dawMode.load());
         message(proc.dawMode.load() ? "DAW MODE" : "DAWLESS MODE", proc.dawMode.load() ? "MIDI NOTES PLAY THE PADS" : "THE SEQUENCER PLAYS");
     };
-    auto *qper = key(378.0f, 130.0f, 56.0f, 36.0f, "QPER");
+    auto *qper = key(378.0f, 130.0f, 56.0f, 36.0f, "QUICK");
     qper->colour = PLAY_GREEN;
     qper->lit = [this] { return padMode == PM_PERF ? 1.0f : 0.0f; };
     qper->onDown = [this](const juce::ModifierKeys &m) {
@@ -925,7 +922,7 @@ void Panel::build()
     gear->onDown = [this](const juce::ModifierKeys &m) {
         if (func(m)) { funcLatch = false; proc.storeKit(); message("PROJECT SAVED", "WITH YOUR DAW SESSION / PRESET"); return; }   /* FUNC: SAVE PROJECT */
         setPage(page == P_SETUP ? P_SETUP2 : page == P_SETUP2 ? P_SRC : P_SETUP); };
-    const char *const MODE[5] = {"PLAY", "MUTE", "CHRO", "SCNE", "PERF"};
+    const char *const MODE[5] = {"PLAY", "MUTE", "KEYS", "SCENE", "MACRO"};
     const float MODE_X[5] = {227.0f, 303.0f, 377.0f, 451.0f, 526.0f};
     for (int i = 0; i < 5; ++i) {
         auto *k = key(MODE_X[i], 219.0f, 52.0f, 36.0f, MODE[i]);
@@ -968,7 +965,7 @@ void Panel::build()
         if (func(m)) { funcLatch = false; proc.storeKit(); message("KIT SAVED", "RELOAD: FUNC + NO"); return; }   /* FUNC + TRK: SAVE KIT */
         trkLatch = !trkLatch;
     };
-    auto *rt = key(108.0f, 668.0f, 56.0f, 38.0f, "RTRG");
+    auto *rt = key(108.0f, 668.0f, 56.0f, 38.0f, "REPEAT");
     rt->lit = [this] { return rtrg ? 1.0f : 0.0f; };
     rt->onDown = [this](const juce::ModifierKeys &m) {
         if (func(m)) {   /* FUNC + RTRG: the click track on/off */
@@ -1016,7 +1013,7 @@ void Panel::build()
         k->onDown = [this, d](const juce::ModifierKeys &) { arrow(d); };
     }
     /* the page keys, FX */
-    const char *const PG[6] = {"TRIG", "SRC", "SMPL", "FLTR", "AMP", "LFO"};
+    const char *const PG[6] = {"STEP", "SYNTH", "SAMPLE", "FILTER", "AMP", "LFO"};
     for (int i = 0; i < 6; ++i) {
         auto *k = key(L::PAGE_X[i], L::PAGE_Y, 52.0f, 36.0f, PG[i]);
         k->lit = [this, i] {
@@ -1123,7 +1120,7 @@ enum Special { S_NOTE, S_VEL, S_LEN, S_COND, S_ARG, S_MICRO, S_RTRG, S_SND, S_RL
 
 juce::String Panel::pageName() const
 {
-    static const char *const N[NPAGE] = {"TRIG", "SRC", "SMPL", "FLTR", "AMP", "LFO", "TRIG 2", "SMPL 2", "FLTR 2", "LFO 2",
+    static const char *const N[NPAGE] = {"STEP", "SYNTH", "SAMPLE", "FILTER", "AMP", "LFO", "STEP 2", "SAMPLE 2", "FILTER 2", "LFO 2",
                                          "EUCLID", "DELAY", "REVERB", "DIST", "COMP", "FX LFO", "SETUP", "SETUP 2"};
     return N[page];
 }
@@ -1633,7 +1630,7 @@ void Panel::arrow(int dir)
             if (dir == 1) { if (st.retrig && st.rtrRate > 0) --st.rtrRate; else st.retrig = 0; }
         });
         const Step st = proc.current().t[t].s[s];
-        message("STEP " + juce::String(s + 1), "UTIME " + juce::String(st.micro) + "  RTRG " + (st.retrig ? "1/" + juce::String(RTR_RATES[st.rtrRate]) : juce::String("OFF")));
+        message("STEP " + juce::String(s + 1), "UTIME " + juce::String(st.micro) + "  REPEAT " + (st.retrig ? "1/" + juce::String(RTR_RATES[st.rtrRate]) : juce::String("OFF")));
         return;
     }
     if (stepRec && (dir == 2 || dir == 3)) {   /* STEP RECORDING: move the active step */
@@ -1850,7 +1847,7 @@ juce::Image Panel::makeBackground(float sc)
     for (int i = 0; i < 13; ++i) text(g, JACK[i], JX[i], 20.0f, 8.0f, MINT, true, 76.0f);
     /* the knobs' and keys' print */
     text(g, "Main Volume", 108.0f, 170.0f, 9.5f, PRINT_W);
-    text(g, "Quick Perf Amount", 490.0f, 168.0f, 9.5f, PRINT_W);
+    text(g, "Macro Amount", 490.0f, 168.0f, 9.5f, PRINT_W);
     text(g, "Track Level", 679.0f, 168.0f, 9.5f, PRINT_W);
     sub(g, "Direct", 227.0f, 168.0f);
     sub(g, "Mute", 378.0f, 168.0f);

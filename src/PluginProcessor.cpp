@@ -425,7 +425,7 @@ void HzProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuffe
             }
         }
     }
-    /* the scenes and the macros (an active scene sets its knobs; the macros push theirs, scaled by QUICK PERF) */
+    /* the scenes and the macros (an active scene sets its knobs; the macros push theirs, scaled by the macro amount) */
     const int sc = sceneOn.load();
     const float qp = quickPerf.load();
     const float mo = morphB.empty() ? 0.0f : morph.load();

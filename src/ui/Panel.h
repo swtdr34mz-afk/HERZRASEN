@@ -5,7 +5,7 @@
  * function keys, eight data encoders and the pixel display behind its glass. The static parts (the coat, the print,
  * the logo, the badge, dust) are one picture, made again only when the size changes; the controls are components.
  *
- * The workflow is the Elektron way: the PAGE keys (TRIG SRC SMPL FLTR AMP LFO; with FUNC the extra pages) choose what
+ * The workflow: the PAGE keys (STEP SYNTH SAMPLE FILTER AMP LFO; with FUNC the extra pages) choose what
  * the eight encoders do for the selected track; REC switches the step keys to the grid; a step held (a right click or
  * a long press latches it) makes the encoders write parameter locks for it, and the arrows nudge its micro timing and
  * retrigs. The mouse has one finger, so FUNC latches too (or hold Shift). */
