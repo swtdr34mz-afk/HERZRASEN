@@ -1,6 +1,8 @@
 # Changes
 
 ## Unreleased
+
+## 1.0.2
 - Tap tempo and the TEMPO knob work in a DAW too: they set the tempo while the DAW is stopped (while it plays, its tempo leads); FUNC + tap: follow the DAW again
 
 ## 1.0.1
