@@ -2,6 +2,7 @@
  * Copyright (C) 2026 swtdr34mz (HERZRASEN) */
 #include "Edit.h"
 #include "Panel.h"
+#include "Render.h"
 
 using namespace hz;
 
@@ -207,32 +208,39 @@ void Edit::paint(juce::Graphics &g)
             g.setColour(none ? DIMT.withAlpha(0.35f) : (over ? TXT : DIMT.brighter(0.25f)));
             g.setFont(font(12.0f, true));
             g.drawFittedText(none ? juce::String("-") : name, r.withHeight(16.0f).toNearestInt(), juce::Justification::centred, 1, 0.7f);
-            const float rad = juce::jmin(23.0f, r.getWidth() * 0.34f);
-            const juce::Point<float> c(r.getCentreX(), r.getY() + 20.0f + rad + 2.0f);
-            /* the knob: a dark cap, the track's arc, the value's arc and a pointer */
-            g.setGradientFill(juce::ColourGradient(juce::Colour(0xff3a3d47), c.x - rad, c.y - rad, juce::Colour(0xff15161b), c.x + rad, c.y + rad, false));
-            g.fillEllipse(c.x - rad, c.y - rad, rad * 2.0f, rad * 2.0f);
-            g.setColour(juce::Colour(0xff0a0b0e));
-            g.drawEllipse(c.x - rad, c.y - rad, rad * 2.0f, rad * 2.0f, 1.2f);
-            if (none) continue;
+            const float rad = juce::jmin(22.0f, r.getWidth() * 0.31f);
+            const juce::Point<float> c(r.getCentreX(), r.getY() + 24.0f + rad);
+            /* the knob: the panel's black pointer knob (rendered, lit from the top left), the value as a ring around it */
             const float a0 = juce::MathConstants<float>::pi * 1.25f, a1 = juce::MathConstants<float>::pi * 2.75f;
+            const float ang = none ? a0 : a0 + (a1 - a0) * v;
+            {
+                const float sc = juce::jlimit(1.0f, 3.0f, (float)juce::Component::getApproximateScaleFactorForComponent(this) * 1.25f);
+                auto &cp = caps[gi * 16 + k];
+                if (cp.img.isNull() || std::fabs(cp.angle - ang) > 0.01f || std::fabs(cp.sc - sc) > 0.05f) {
+                    cp.img = dfui::renderKnob(rad * 2.0f, dfui::KS_BLACK_POINTER, (uint32_t)(gi * 31 + k * 7 + 5), sc, ang - juce::MathConstants<float>::twoPi);
+                    cp.angle = ang;
+                    cp.sc = sc;
+                }
+                const float m = dfui::shadowMargin(rad * 2.0f);
+                g.setOpacity(none ? 0.35f : 1.0f);
+                g.drawImage(cp.img, juce::Rectangle<float>(0, 0, rad * 2.0f + 2.0f * m, rad * 2.0f + 2.0f * m).withCentre(c));
+                g.setOpacity(1.0f);
+            }
+            if (none) continue;
             const bool bip = d.kind == K_BI || d.kind == K_PAN || d.kind == K_TUNE || d.kind == K_FINE;
             const float from = bip ? (a0 + a1) * 0.5f : a0, to = a0 + (a1 - a0) * v;
             juce::Path bg, arc;
-            bg.addCentredArc(c.x, c.y, rad + 5.0f, rad + 5.0f, 0.0f, a0, a1, true);
+            bg.addCentredArc(c.x, c.y, rad + 7.0f, rad + 7.0f, 0.0f, a0, a1, true);
             g.setColour(LINE.brighter(0.15f));
             g.strokePath(bg, juce::PathStrokeType(3.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-            arc.addCentredArc(c.x, c.y, rad + 5.0f, rad + 5.0f, 0.0f, juce::jmin(from, to), juce::jmax(from, to), true);
+            arc.addCentredArc(c.x, c.y, rad + 7.0f, rad + 7.0f, 0.0f, juce::jmin(from, to), juce::jmax(from, to), true);
             const auto ac = locked ? YEL : (gr.global ? PU.brighter(0.2f) : CY);
             g.setColour(ac);
             g.strokePath(arc, juce::PathStrokeType(3.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-            const juce::Point<float> tip = c.getPointOnCircumference(rad - 4.0f, to), base = c.getPointOnCircumference(rad * 0.25f, to);
-            g.setColour(TXT);
-            g.drawLine({base, tip}, 2.4f);
             g.setColour(locked ? YEL : TXT);
             g.setFont(font(12.0f, false));
             g.drawFittedText(juce::String(paramText(pi, v, gr.global ? -1 : proc.machineOf(t))),
-                             juce::Rectangle<float>(r.getX(), c.y + rad + 8.0f, r.getWidth(), 16.0f).toNearestInt(),
+                             juce::Rectangle<float>(r.getX(), c.y + rad + 10.0f, r.getWidth(), 16.0f).toNearestInt(),
                              juce::Justification::centred, 1, 0.7f);
         }
     }
