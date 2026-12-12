@@ -1,6 +1,7 @@
 # Changes
 
 ## Unreleased
+- New EDIT view: one track's whole sound on one screen (SYNTH, SAMPLE, FILTER, AMP, EXTRA, both LFOs and all effects), parameter locks on a held step
 
 ## 1.0.2
 - Tap tempo and the TEMPO knob work in a DAW too: they set the tempo while the DAW is stopped (while it plays, its tempo leads); FUNC + tap: follow the DAW again
