@@ -1,6 +1,7 @@
 # Changes
 
 ## Unreleased
+- FUNC hold: a long press keeps FUNC on until it is pressed again (easier with a mouse)
 
 ## 1.0.3
 - New EDIT view in an LCD look: one track's whole sound on one screen (SYNTH, SAMPLE, FILTER, AMP, EXTRA, both LFOs and all effects), parameter locks on a held step

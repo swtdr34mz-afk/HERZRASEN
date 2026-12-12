@@ -72,7 +72,10 @@ public:
     bool slotLocked(int k) const;
     void turn(int k, float delta, bool fine, bool all);
     void resetSlot(int k);
-    bool func(const juce::ModifierKeys &m) const { return funcLatch || m.isShiftDown(); }
+    bool func(const juce::ModifierKeys &m) const { return funcLatch || funcHold || m.isShiftDown(); }
+    bool funcHold = false;                     /* FUNC held long: it stays on for every key until FUNC is pressed again */
+    juce::Component *fnKey = nullptr;
+    double fnDownAt = 0.0;
     juce::String pageName() const;
     void setPage(Page p);
     void pageKey(int i, const juce::ModifierKeys &m);
