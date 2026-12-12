@@ -13,6 +13,7 @@
 #include "SectionZoom.h"
 #include "ui/Panel.h"
 #include "ui/Studio.h"
+#include "ui/Edit.h"
 
 namespace hzui
 {
@@ -31,12 +32,12 @@ public:
     void mouseExit(const juce::MouseEvent &) override { repaint(); }
     void mouseDrag(const juce::MouseEvent &) override;
     std::function<void(float)> onSize;           /* A- / A+ */
-    std::function<void()> onStudio;              /* PANEL / STUDIO */
-    bool studio = false;
+    std::function<void()> onStudio;              /* PANEL / STUDIO / EDIT */
+    int view = 0;                                /* 0 the panel, 1 STUDIO, 2 EDIT */
     void poll() { timerCallback(); }
 
 private:
-    enum { B_PREV, B_NEXT, B_PRESET, B_SAVE, B_SMALLER, B_BIGGER, B_STUDIO, B_MIDI, NB };
+    enum { B_PREV, B_NEXT, B_PRESET, B_SAVE, B_SMALLER, B_BIGGER, B_STUDIO, B_MIDI, B_EDIT, NB };
     bool dragging = false;
     juce::Rectangle<float> box(int b) const;
     void timerCallback() override;
@@ -66,6 +67,7 @@ private:
     juce::Component holder;                       /* (the panel's place, under the bar: the zoom works in it) */
     hzui::Panel panel;
     hzui::Studio studio{proc};
+    hzui::Edit edit{proc};
     std::unique_ptr<szoom::Driver> zoom;
     bool sized = false;
 private:

@@ -12,7 +12,7 @@ const juce::Colour YELLOW(0xffd4e2ee), AMBER(0xff84ff40);
 
 juce::Rectangle<float> Bar::box(int b) const
 {
-    static const float X[NB][2] = {{14, 40}, {60, 40}, {110, 430}, {552, 90}, {1486, 46}, {1540, 46}, {1176, 104}, {1290, 92}};
+    static const float X[NB][2] = {{14, 40}, {60, 40}, {110, 430}, {552, 90}, {1486, 46}, {1540, 46}, {1176, 104}, {1290, 92}, {1062, 104}};
     return {X[b][0], 7.0f, X[b][1], (float)H - 14.0f};
 }
 
@@ -61,7 +61,8 @@ void Bar::paint(juce::Graphics &g)
         g.setFont(font(17.0f, true));
         juce::String t = b == B_PREV ? juce::String::fromUTF8("\xe2\x97\x80") : b == B_NEXT ? juce::String::fromUTF8("\xe2\x96\xb6")
                          : b == B_SAVE ? "SAVE" : b == B_SMALLER ? "A-" : b == B_BIGGER ? "A+"
-                         : b == B_STUDIO ? (studio ? "PANEL" : "STUDIO") : juce::String::fromUTF8("MIDI \xe2\x86\x97");
+                         : b == B_STUDIO ? (view == 1 ? "PANEL" : "STUDIO") : b == B_EDIT ? (view == 2 ? "PANEL" : "EDIT")
+                         : juce::String::fromUTF8("MIDI \xe2\x86\x97");
         g.drawFittedText(t, r.toNearestInt(), juce::Justification::centred, 1, 0.8f);
     }
     g.setColour(YELLOW);
@@ -70,7 +71,7 @@ void Bar::paint(juce::Graphics &g)
     g.drawText("SIZE", juce::Rectangle<float>(1410, 0, 66, (float)H), juce::Justification::centredRight);
     g.setColour(juce::Colour(0xff8f8676));
     g.setFont(font(13.0f, false));
-    g.drawText(juce::String::fromUTF8("right-click a step: lock it  \xc2\xb7  keys: pads, space"), juce::Rectangle<float>(760, 0, 400, (float)H), juce::Justification::centredLeft);
+    g.drawFittedText(juce::String::fromUTF8("right-click a step: lock it  \xc2\xb7  keys: pads, space"), juce::Rectangle<float>(756, 0, 296, (float)H).toNearestInt(), juce::Justification::centredLeft, 1, 0.8f);
 }
 
 void Bar::presetMenu()
@@ -148,7 +149,8 @@ void Bar::mouseDown(const juce::MouseEvent &e)
     case B_SAVE: saveDialog(); break;
     case B_SMALLER: if (onSize) onSize(-0.1f); break;
     case B_BIGGER: if (onSize) onSize(0.1f); break;
-    case B_STUDIO: studio = !studio; if (onStudio) onStudio(); break;
+    case B_STUDIO: view = view == 1 ? 0 : 1; if (onStudio) onStudio(); break;
+    case B_EDIT: view = view == 2 ? 0 : 2; if (onStudio) onStudio(); break;
     default: break;
     }
     timerCallback();
@@ -171,13 +173,17 @@ HzEditor::HzEditor(HzProcessor &p) : AudioProcessorEditor(p), proc(p), panel(p)
     addAndMakeVisible(holder);
     holder.addAndMakeVisible(panel);
     holder.addChildComponent(studio);
+    holder.addChildComponent(edit);
     studio.onKey = [this](const juce::KeyPress &k) { return panel.keyPressed(k); };
+    edit.onKey = [this](const juce::KeyPress &k) { return panel.keyPressed(k); };
     bar.onStudio = [this] {
-        studio.setVisible(bar.studio);
-        panel.setVisible(!bar.studio);
-        if (bar.studio) studio.grabKeyboardFocus(); else panel.grabKeyboardFocus();
+        studio.setVisible(bar.view == 1);
+        edit.setVisible(bar.view == 2);
+        panel.setVisible(bar.view == 0);
+        if (bar.view == 1) studio.grabKeyboardFocus(); else if (bar.view == 2) edit.grabKeyboardFocus(); else panel.grabKeyboardFocus();
     };
-    if (std::getenv("HZ_STUDIO") != nullptr) { bar.studio = true; bar.onStudio(); }   /* (the snapshot tool's) */
+    if (std::getenv("HZ_STUDIO") != nullptr) { bar.view = 1; bar.onStudio(); }   /* (the snapshot tool's) */
+    if (std::getenv("HZ_EDIT") != nullptr) { bar.view = 2; bar.onStudio(); }
     zoom = std::make_unique<szoom::Driver>(holder, panel, (float)hzui::Panel::W, (float)hzui::Panel::H, juce::Colour(0xffa8161a),
                                            juce::Colour(0xff0b0a12), &panel.sharp);
     zoom->setSections(panel.zoomSections());
@@ -231,9 +237,11 @@ void HzEditor::resized()
     holder.setBounds(0, barH, getWidth(), juce::jmax(1, getHeight() - barH));
     panel.setBounds(0, 0, hzui::Panel::W, hzui::Panel::H);
     studio.setBounds(0, 0, hzui::Panel::W, hzui::Panel::H);
+    edit.setBounds(0, 0, hzui::Panel::W, hzui::Panel::H);
     if (zoom)
         zoom->resized();
     studio.setTransform(panel.getTransform());
+    edit.setTransform(panel.getTransform());
     if (!sized)
         return;
     proc.uiScale = s;
