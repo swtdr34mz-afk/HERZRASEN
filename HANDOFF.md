@@ -3,6 +3,7 @@
 ## Stand (12.12.2026)
 - **1.0.0 ist draußen** (alle Plattformen), Homepage-Karte + Manual live (Homepage-PR #107), Discord-Post im vst-Kanal gesendet. Default-Branch = `main`.
 - Panne: zuerst ging v0.0.0 raus (Platzhalter-VERSION). Fix: PR #2 (auto-release überspringt 0.0.0). **Release v0.0.0 muss Tom im GitHub-UI löschen** (Proxy darf das nicht). Denselben Workflow-Fix in andere neue Repos (HOLYMOLY, SAUNA, DOPPELKOPF, BA-55-VST, DROHNE …) per Freitags-Sammelupdate.
+- **1.0.1 draußen** (12.12.): eigene Machine- und Tastennamen (STEP/SYNTH/SAMPLE/FILTER, KEYS/SCENE/MACRO/QUICK/REPEAT), kein „MKII“ mehr, neutrale Texte; Homepage-Manual angepasst (Homepage-PR #111). Neue Namen künftig nie 1:1 vom Original übernehmen.
 - Letzter Fix vor 1.0: LFO-2-Ziel-Text las über eine Tabelle hinaus (pluginval-Absturz), Test in engine_tests.
 - Engine: 12 Spuren / 8 Stimmen (SPLIT 12), 33 Machines, Sample-Ebene + 2. Sample, Slicing, SRR, Base-Width-Filter, 2 LFOs (LFO 2 auch auf andere Spuren), FX-Spur, Gehörschutz, keine Rechenlast im Leerlauf (12 s nach dem letzten Ton ruhen auch die FX).
 - Sequencer: 64 Steps, Länge/Tempo pro Spur, P-Locks, trigless Locks, Bedingungen inkl. FIL% / >=N / <N, Retrigs, Micro-Timing, Euklid, 128 Patterns, Chains, Sound-Pool + Sound-Locks.
