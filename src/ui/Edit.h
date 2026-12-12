@@ -9,7 +9,6 @@
  *  - a knob: drag up/down (Shift: fine), double click: back to its default, the wheel works too. */
 #pragma once
 #include "../PluginProcessor.h"
-#include <map>
 
 namespace hzui
 {
@@ -48,8 +47,6 @@ private:
     float shown(int pi) const;       /* the value on the screen: the lock, if the held step has one */
     void setKnob(int pi, float v, const juce::String &what);
     void machineMenu();
-    struct Cap { juce::Image img; float angle = 99.0f, sc = 0.0f; };
-    std::map<int, Cap> caps;          /* the knobs as rendered caps (Render.cpp), made again only when they turn */
     double sum = 0.0;
     int lastVer = -1, tick = 0;
     void timerCallback() override;

@@ -2,7 +2,6 @@
  * Copyright (C) 2026 swtdr34mz (HERZRASEN) */
 #include "Edit.h"
 #include "Panel.h"
-#include "Render.h"
 
 using namespace hz;
 
@@ -17,6 +16,45 @@ constexpr float STEP_Y = 16.0f, STEP_H = 46.0f, PAGE_W = 34.0f;
 constexpr float G_Y = 80.0f, G_H = 136.0f, HEAD = 22.0f;
 const juce::Colour BG(0xff121318), LINE(0xff23252d), PANEL(0xff191b22), TXT(0xffe9eef0), DIMT(0xff7d8590),
     CY(0xff00d4ff), PU(0xffc04dff), YEL(0xffffd84a);
+
+/* a knob as a ring of lit segments (the LCD skin's knob of PROBLEM 6): filled up to the value (from the middle when
+ * bipolar), a glow round the lit ones, the dark ones faintly there; a short bar and a hub in the middle */
+void segKnob(juce::Graphics &g, juce::Rectangle<float> k, float pos, float a0, float a1, bool bipolar, juce::Colour col, bool dead = false)
+{
+    using namespace juce;
+    const auto c = k.getCentre();
+    const float R = k.getWidth() * 0.5f * 0.96f, th = jmax(3.0f, R * 0.24f);
+    const int n = jlimit(11, 21, (int)(R * 0.62f));
+    auto fill = [&](const Path &p, bool on) {
+        if (!on) { g.setColour(col.withAlpha(dead ? 0.05f : 0.09f)); g.fillPath(p); return; }
+        g.setColour(col.withAlpha(0.14f));
+        g.strokePath(p, PathStrokeType(4.0f, PathStrokeType::curved, PathStrokeType::rounded));
+        g.setColour(col.withAlpha(0.22f));
+        g.strokePath(p, PathStrokeType(1.8f, PathStrokeType::curved, PathStrokeType::rounded));
+        g.setColour(col.withAlpha(0.95f));
+        g.fillPath(p);
+    };
+    for (int i = 0; i < n; i++) {
+        const float t0 = a0 + (a1 - a0) * (float)i / (float)n + 0.045f, t1 = a0 + (a1 - a0) * (float)(i + 1) / (float)n - 0.045f;
+        Path p;
+        p.addCentredArc(c.x, c.y, R, R, 0.0f, t0, t1, true);
+        p.lineTo(c.getPointOnCircumference(R - th, t1));
+        p.addCentredArc(c.x, c.y, R - th, R - th, 0.0f, t1, t0, false);
+        p.closeSubPath();
+        const float k0 = ((float)i + 0.5f) / (float)n;
+        bool on = bipolar ? ((k0 - 0.5f) * (pos - 0.5f) >= 0.0f && std::abs(k0 - 0.5f) <= std::abs(pos - 0.5f) + 0.5f / (float)n * 0.5f)
+                          : k0 <= pos + 0.5f / (float)n * 0.5f;
+        if (bipolar && std::abs(pos - 0.5f) < 0.02f) on = std::abs(k0 - 0.5f) < 0.5f / (float)n + 1e-3f;
+        fill(p, on && !dead);
+    }
+    if (dead) return;
+    const float ang = a0 + pos * (a1 - a0);
+    Path bar, hub;
+    bar.addLineSegment(Line<float>(c.getPointOnCircumference(R * 0.22f, ang), c.getPointOnCircumference(R - th - jmax(2.0f, R * 0.12f), ang)), jmax(1.8f, R * 0.13f));
+    hub.addEllipse(Rectangle<float>(R * 0.26f, R * 0.26f).withCentre(c));
+    fill(bar, true);
+    fill(hub, true);
+}
 
 std::vector<int> range(int a, int b) { std::vector<int> v; for (int i = a; i < b; ++i) v.push_back(i); return v; }
 } // namespace
@@ -208,35 +246,13 @@ void Edit::paint(juce::Graphics &g)
             g.setColour(none ? DIMT.withAlpha(0.35f) : (over ? TXT : DIMT.brighter(0.25f)));
             g.setFont(font(12.0f, true));
             g.drawFittedText(none ? juce::String("-") : name, r.withHeight(16.0f).toNearestInt(), juce::Justification::centred, 1, 0.7f);
-            const float rad = juce::jmin(22.0f, r.getWidth() * 0.31f);
+            const float rad = juce::jmin(21.0f, r.getWidth() * 0.27f);
             const juce::Point<float> c(r.getCentreX(), r.getY() + 24.0f + rad);
-            /* the knob: the panel's black pointer knob (rendered, lit from the top left), the value as a ring around it */
             const float a0 = juce::MathConstants<float>::pi * 1.25f, a1 = juce::MathConstants<float>::pi * 2.75f;
-            const float ang = none ? a0 : a0 + (a1 - a0) * v;
-            {
-                const float sc = juce::jlimit(1.0f, 3.0f, (float)juce::Component::getApproximateScaleFactorForComponent(this) * 1.25f);
-                auto &cp = caps[gi * 16 + k];
-                if (cp.img.isNull() || std::fabs(cp.angle - ang) > 0.01f || std::fabs(cp.sc - sc) > 0.05f) {
-                    cp.img = dfui::renderKnob(rad * 2.0f, dfui::KS_BLACK_POINTER, (uint32_t)(gi * 31 + k * 7 + 5), sc, ang - juce::MathConstants<float>::twoPi);
-                    cp.angle = ang;
-                    cp.sc = sc;
-                }
-                const float m = dfui::shadowMargin(rad * 2.0f);
-                g.setOpacity(none ? 0.35f : 1.0f);
-                g.drawImage(cp.img, juce::Rectangle<float>(0, 0, rad * 2.0f + 2.0f * m, rad * 2.0f + 2.0f * m).withCentre(c));
-                g.setOpacity(1.0f);
-            }
-            if (none) continue;
+            if (none) { segKnob(g, juce::Rectangle<float>(rad * 2.0f + 14.0f, rad * 2.0f + 14.0f).withCentre(c), 0.0f, a0, a1, false, DIMT, true); continue; }
             const bool bip = d.kind == K_BI || d.kind == K_PAN || d.kind == K_TUNE || d.kind == K_FINE;
-            const float from = bip ? (a0 + a1) * 0.5f : a0, to = a0 + (a1 - a0) * v;
-            juce::Path bg, arc;
-            bg.addCentredArc(c.x, c.y, rad + 7.0f, rad + 7.0f, 0.0f, a0, a1, true);
-            g.setColour(LINE.brighter(0.15f));
-            g.strokePath(bg, juce::PathStrokeType(3.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-            arc.addCentredArc(c.x, c.y, rad + 7.0f, rad + 7.0f, 0.0f, juce::jmin(from, to), juce::jmax(from, to), true);
-            const auto ac = locked ? YEL : (gr.global ? PU.brighter(0.2f) : CY);
-            g.setColour(ac);
-            g.strokePath(arc, juce::PathStrokeType(3.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            segKnob(g, juce::Rectangle<float>(rad * 2.0f + 14.0f, rad * 2.0f + 14.0f).withCentre(c), v, a0, a1, bip,
+                    locked ? YEL : (gr.global ? PU.brighter(0.25f) : CY));
             g.setColour(locked ? YEL : TXT);
             g.setFont(font(12.0f, false));
             g.drawFittedText(juce::String(paramText(pi, v, gr.global ? -1 : proc.machineOf(t))),
