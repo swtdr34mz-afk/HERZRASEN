@@ -963,8 +963,16 @@ void Panel::build()
     auto *fn = key(108.0f, 368.0f, 70.0f, 58.0f, "FUNC");
     fn->grey = true;
     fn->colour = juce::Colour(0xffe8e8e8);
-    fn->lit = [this] { return funcLatch || juce::ModifierKeys::currentModifiers.isShiftDown() ? 1.0f : 0.0f; };   /* (Shift held: FUNC) */
-    fn->onDown = [this](const juce::ModifierKeys &) { funcLatch = !funcLatch; };
+    fn->lit = [this] {   /* (Shift held: FUNC); held on: it blinks softly */
+        if (funcHold) return 0.65f + 0.35f * (float)std::sin(juce::Time::getMillisecondCounterHiRes() * 0.006);
+        return funcLatch || juce::ModifierKeys::currentModifiers.isShiftDown() ? 1.0f : 0.0f;
+    };
+    fn->onDown = [this](const juce::ModifierKeys &) {
+        fnDownAt = juce::Time::getMillisecondCounterHiRes();
+        if (funcHold) { funcHold = false; funcLatch = false; message("FUNC", "RELEASED"); fnDownAt = 0.0; return; }
+        funcLatch = !funcLatch;
+    };
+    fnKey = fn;
     auto *trk = key(108.0f, 525.0f, 56.0f, 38.0f, "TRK");
     trk->lit = [this] { return trkLatch ? 1.0f : 0.0f; };
     trk->onDown = [this](const juce::ModifierKeys &m) {
@@ -1720,6 +1728,14 @@ void Panel::loadSampleFor(int t)
 /* ---------------------------------------------------------------------------------------- the clock */
 void Panel::poll()
 {
+    /* FUNC held for half a second: it stays on (a mouse can't hold it and click elsewhere) */
+    if (fnKey != nullptr && fnDownAt > 0.0 && !funcHold && fnKey->isMouseButtonDown()
+        && juce::Time::getMillisecondCounterHiRes() - fnDownAt > 500.0) {
+        funcHold = true;
+        funcLatch = false;
+        fnDownAt = 0.0;
+        message("FUNC HOLD", "PRESS FUNC AGAIN: OFF");
+    }
     for (int k = 0; k < 8; ++k) proc.encParam[(size_t)k].store(slot(k).param);
     for (auto *k : keys) k->update();
     const auto now = juce::Time::getMillisecondCounter();
