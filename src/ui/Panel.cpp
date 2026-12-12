@@ -942,11 +942,17 @@ void Panel::build()
         setPage(fxTrack ? P_DLY : P_SRC);
     };
     auto *tap = key(677.0f, 219.0f, 52.0f, 36.0f, "", 6);
-    tap->onDown = [this](const juce::ModifierKeys &) {
+    tap->onDown = [this](const juce::ModifierKeys &m) {
+        if (func(m)) {   /* FUNC + TAP: follow the host's tempo again */
+            proc.ownTempo.store(false);
+            message("TEMPO", "FOLLOWS THE DAW");
+            return;
+        }
+        proc.ownTempo.store(true);
         const auto now = juce::Time::getMillisecondCounter();
         const double dt = (double)(now - tapLast);
         tapLast = now;
-        if (dt > 2000.0 || dt < 150.0) { tapCount = 0; tapAvg = 0.0; return; }
+        if (dt > 2000.0 || dt < 150.0) { tapCount = 0; tapAvg = 0.0; message("TEMPO", "TAP AGAIN"); return; }
         tapAvg = tapCount == 0 ? dt : tapAvg * 0.6 + dt * 0.4;
         ++tapCount;
         const double bpm = juce::jlimit(30.0, 300.0, 60000.0 / tapAvg);
@@ -1289,6 +1295,7 @@ void Panel::turn(int k, float dy, bool fine, bool all)
     const int t = sel();
     lastTouchAt = juce::Time::getMillisecondCounter();
     if (s.param >= 0) {
+        if (s.param == gidx(G_TEMPO)) proc.ownTempo.store(true);   /* the tempo set by hand: it counts while the host is stopped */
         const auto &d = params()[(size_t)s.param];
         const float delta = d.steps > 1 ? dy / (12.0f * juce::jmax(1.0f, 64.0f / (float)d.steps)) / (float)(d.steps - 1) * 4.0f
                                         : dy / (fine ? 900.0f : 220.0f);

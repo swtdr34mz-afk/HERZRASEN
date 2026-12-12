@@ -1,6 +1,7 @@
 # Changes
 
 ## Unreleased
+- Tap tempo and the TEMPO knob work in a DAW too: they set the tempo while the DAW is stopped (while it plays, its tempo leads); FUNC + tap: follow the DAW again
 
 ## 1.0.1
 - Own names for all 33 machines (e.g. BD PUNCH, SD CRACK, HH SIX); projects and kits load as before

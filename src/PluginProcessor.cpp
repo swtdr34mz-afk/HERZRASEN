@@ -369,9 +369,9 @@ void HzProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuffe
     double hostPpq = 0.0;
     if (auto *ph = getPlayHead())
         if (auto pos = ph->getPosition()) {
-            if (auto b = pos->getBpm())
-                if (wrapperType != wrapperType_Standalone) bpm = *b;
             hostPlay = pos->getIsPlaying();
+            if (auto b = pos->getBpm())   /* playing with the host: always its tempo; stopped: ours once it was tapped or set */
+                if (wrapperType != wrapperType_Standalone && (hostPlay || !ownTempo.load())) bpm = *b;
             if (auto q = pos->getPpqPosition()) hostPpq = *q;
         }
     if (wrapperType == wrapperType_Standalone) hostPlay = false;
@@ -645,6 +645,7 @@ juce::ValueTree HzProcessor::projectTree() const
     t.setProperty("pat", curPat.load(), nullptr);
     t.setProperty("mode", changeMode.load(), nullptr);
     t.setProperty("daw", dawMode.load(), nullptr);
+    t.setProperty("ownTempo", ownTempo.load(), nullptr);
     if (auto *sep = apvts.getParameter("sep_outs")) t.setProperty("sep", sep->getValue(), nullptr);
     return t;
 }
@@ -687,6 +688,7 @@ void HzProcessor::loadProject(const juce::ValueTree &t)
     curPat.store(juce::jlimit(0, NPAT - 1, (int)t.getProperty("pat", 0)));
     changeMode.store((int)t.getProperty("mode", 0));
     dawMode.store((bool)t.getProperty("daw", false));
+    ownTempo.store((bool)t.getProperty("ownTempo", false));
     if (auto *sep = apvts.getParameter("sep_outs")) sep->setValueNotifyingHost((float)(double)t.getProperty("sep", 0.0));
     ++patVersion;
     ++poolVersion;
