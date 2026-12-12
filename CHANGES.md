@@ -1,6 +1,8 @@
 # Changes
 
 ## Unreleased
+
+## 1.0.4
 - FUNC hold: a long press keeps FUNC on until it is pressed again (easier with a mouse)
 
 ## 1.0.3
