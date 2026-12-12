@@ -14,6 +14,7 @@ MAN = [
  ('R', "ENCODERS", "Drag up and down. Alt: fine. Ctrl/Cmd: CONTROL ALL - the same knob on all twelve tracks. Double click: back to default. Right click: your DAW's menu (MIDI learn, automation)."),
  ('R', "FUNC", "Latches (one click on, the next action uses it), or hold Shift (FUNC lights up). FUNC + MUTE: SOUND (save the track's sound to the pool, load one, clear it), FUNC + KEYS: TRACK (speed, length, clear), FUNC + SCENE: PATTERN (length of all tracks, pattern change, clear), FUNC + PLAY: save the kit."),
  ('R', "DISPLAY", "The pattern and tempo on top, the page's eight values, the track and its machine at the bottom. A locked value shows inverted."),
+ ('R', "TAP TEMPO", "Tap the heart a few times: the tempo follows. While the DAW plays, its tempo leads; when it stands still, HERZRASEN plays at the tapped tempo. FUNC + heart: the DAW's tempo again."),
  ('H', "Sequencer", ""),
  ('R', "TRIGS", "Click a step key: trig on or off. FUNC + step: a trigless lock (changes the sound that plays, starts nothing)."),
  ('R', "PARAMETER LOCKS", "Right click a step (or press it long): it stays held, framed white. Every encoder you turn now writes a lock for that step only. Double click an encoder: that lock goes. Steps with locks show a dot."),

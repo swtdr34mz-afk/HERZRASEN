@@ -116,6 +116,7 @@ public:
     void setInternalPlay(bool on);
     bool playing() const { return hostPlaying.load() || internalPlay.load(); }
     std::atomic<bool> internalPlay{false}, hostPlaying{false};
+    std::atomic<bool> ownTempo{false};              /* TAP or the TEMPO knob was used: its own tempo while the host is stopped (FUNC + TAP: the host's again) */
     std::atomic<bool> dawMode{false};               /* DAW: the sequencer quiet, MIDI notes play the tracks */
     std::atomic<bool> liveRec{false};               /* REC + PLAY: pads played go into the pattern */
     std::atomic<bool> fillHeld{false};
