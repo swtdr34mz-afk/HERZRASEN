@@ -56,6 +56,121 @@ void segKnob(juce::Graphics &g, juce::Rectangle<float> k, float pos, float a0, f
     fill(hub, true);
 }
 
+const char *glyph(juce::juce_wchar ch)
+{
+    switch (juce::CharacterFunctions::toUpperCase(ch)) {
+    case 'A': return "01110100011000111111100011000110001";
+    case 'B': return "11110100011000111110100011000111110";
+    case 'C': return "01110100011000010000100001000101110";
+    case 'D': return "11110100011000110001100011000111110";
+    case 'E': return "11111100001000011110100001000011111";
+    case 'F': return "11111100001000011110100001000010000";
+    case 'G': return "01110100011000010111100011000101111";
+    case 'H': return "10001100011000111111100011000110001";
+    case 'I': return "01110001000010000100001000010001110";
+    case 'J': return "00111000100001000010000101001001100";
+    case 'K': return "10001100101010011000101001001010001";
+    case 'L': return "10000100001000010000100001000011111";
+    case 'M': return "10001110111010110101100011000110001";
+    case 'N': return "10001100011100110101100111000110001";
+    case 'O': return "01110100011000110001100011000101110";
+    case 'P': return "11110100011000111110100001000010000";
+    case 'Q': return "01110100011000110001101011001001101";
+    case 'R': return "11110100011000111110101001001010001";
+    case 'S': return "01111100001000001110000010000111110";
+    case 'T': return "11111001000010000100001000010000100";
+    case 'U': return "10001100011000110001100011000101110";
+    case 'V': return "10001100011000110001100010101000100";
+    case 'W': return "10001100011000110101101011010101010";
+    case 'X': return "10001100010101000100010101000110001";
+    case 'Y': return "10001100010101000100001000010000100";
+    case 'Z': return "11111000010001000100010001000011111";
+    case '0': return "01110100011001110101110011000101110";
+    case '1': return "00100011000010000100001000010001110";
+    case '2': return "01110100010000100010001000100011111";
+    case '3': return "11111000100010000010000011000101110";
+    case '4': return "00010001100101010010111110001000010";
+    case '5': return "11111100001111000001000011000101110";
+    case '6': return "00110010001000011110100011000101110";
+    case '7': return "11111000010001000100010000100001000";
+    case '8': return "01110100011000101110100011000101110";
+    case '9': return "01110100011000101111000010001001100";
+    case '-': return "00000000000000011111000000000000000";
+    case '+': return "00000001000010011111001000010000000";
+    case '/': return "00001000010001000100010001000010000";
+    case '&': return "01100100101010001000101011001001101";
+    case '.': return "00000000000000000000000000110001100";
+    case ',': return "00000000000000000000001100010001000";
+    case ':': return "00000011000110000000011000110000000";
+    case '#': return "01010010101111101010111110101001010";
+    case '<': return "00010001000100010000010000010000010";
+    case '>': return "01000001000001000001000100010001000";
+    case '(': return "00010001000100001000010000010000010";
+    case ')': return "01000001000001000010000100010001000";
+    case '\'': return "00100001000100000000000000000000000";
+    case '!': return "00100001000010000100001000000000100";
+    case '?': return "01110100010000100010001000000000100";
+    case '_': return "00000000000000000000000000000011111";
+    case '*': return "00000001001010101110101010010000000";
+    case '=': return "00000000001111100000111110000000000";
+    default: return "00000000000000000000000000000000000";
+    }
+}
+
+/* the LCD look (PROBLEM 6's LCD skin): text in a 5x7 dot matrix, lit dots glowing, dark ones faintly there */
+void dotText(juce::Graphics &g, const juce::String &t, juce::Rectangle<float> r, float h, juce::Colour col,
+             juce::Justification j = juce::Justification::centred, bool on = true)
+{
+    const float px = juce::jmax(0.9f, h / 8.2f);
+    float w = (float)t.length() * 6.0f * px - px, sx = 1.0f;
+    if (w > r.getWidth() && w > 0.0f) { sx = r.getWidth() / w; w = r.getWidth(); }
+    const float hh = 7.0f * px;
+    const float x = j.testFlags(juce::Justification::left) ? r.getX() : j.testFlags(juce::Justification::right) ? r.getRight() - w : r.getCentreX() - w * 0.5f;
+    const float y = j.testFlags(juce::Justification::top) ? r.getY() : j.testFlags(juce::Justification::bottom) ? r.getBottom() - hh : r.getCentreY() - hh * 0.5f;
+    juce::Path lit, off;
+    const float dot = px * 0.86f;
+    for (int i = 0; i < t.length(); i++) {
+        const char *gl = glyph(t[i]);
+        const float cx = x + (float)i * 6.0f * px * sx;
+        for (int k = 0; k < 35; k++)
+            (gl[k] == '1' ? lit : off).addRectangle(cx + (float)(k % 5) * px * sx, y + (float)(k / 5) * px, dot * sx, dot);
+    }
+    g.setColour(col.withAlpha(0.045f));
+    g.fillPath(off);
+    if (!on) { g.setColour(col.withAlpha(0.3f)); g.fillPath(lit); return; }
+    g.setColour(col.withAlpha(0.16f));
+    g.strokePath(lit, juce::PathStrokeType(2.2f));
+    g.setColour(col.withAlpha(0.95f));
+    g.fillPath(lit);
+}
+/* a lit outline (a frame, a box) with its glow */
+void glowStroke(juce::Graphics &g, const juce::Path &p, juce::Colour col, float w)
+{
+    g.setColour(col.withAlpha(0.12f));
+    g.strokePath(p, juce::PathStrokeType(w + 3.5f));
+    g.setColour(col.withAlpha(0.9f));
+    g.strokePath(p, juce::PathStrokeType(w));
+}
+/* a section's frame: its title in a gap of the top line */
+void frame(juce::Graphics &g, juce::Rectangle<float> r, const juce::String &title, juce::Colour col, float th = 11.0f)
+{
+    const float px = juce::jmax(0.9f, th / 8.2f), tw = (float)title.length() * 6.0f * px - px;
+    const float gx0 = r.getX() + 14.0f, gx1 = gx0 + tw + 12.0f, cr = 5.0f;
+    juce::Path p;
+    p.startNewSubPath(gx1, r.getY());
+    p.lineTo(r.getRight() - cr, r.getY());
+    p.quadraticTo(r.getRight(), r.getY(), r.getRight(), r.getY() + cr);
+    p.lineTo(r.getRight(), r.getBottom() - cr);
+    p.quadraticTo(r.getRight(), r.getBottom(), r.getRight() - cr, r.getBottom());
+    p.lineTo(r.getX() + cr, r.getBottom());
+    p.quadraticTo(r.getX(), r.getBottom(), r.getX(), r.getBottom() - cr);
+    p.lineTo(r.getX(), r.getY() + cr);
+    p.quadraticTo(r.getX(), r.getY(), r.getX() + cr, r.getY());
+    p.lineTo(gx0, r.getY());
+    glowStroke(g, p, col, 1.4f);
+    dotText(g, title, juce::Rectangle<float>(gx0 + 6.0f, r.getY() - th * 0.5f - 1.0f, tw + 2.0f, th + 2.0f), th, col, juce::Justification::centredLeft);
+}
+
 std::vector<int> range(int a, int b) { std::vector<int> v; for (int i = a; i < b; ++i) v.push_back(i); return v; }
 } // namespace
 
@@ -150,7 +265,16 @@ Edit::Where Edit::at(juce::Point<float> q) const
 
 void Edit::paint(juce::Graphics &g)
 {
-    g.fillAll(BG);
+    /* the glass: dark, a little lighter in the middle, a faint diagonal sheen */
+    g.setGradientFill(juce::ColourGradient(juce::Colour(0xff17191c), (float)getWidth() * 0.5f, (float)getHeight() * 0.45f,
+                                           juce::Colour(0xff0a0b0d), 0.0f, 0.0f, true));
+    g.fillAll();
+    {
+        juce::Path sheen;
+        sheen.startNewSubPath(1050.0f, 0.0f); sheen.lineTo(1130.0f, 0.0f); sheen.lineTo(900.0f, 910.0f); sheen.lineTo(820.0f, 910.0f); sheen.closeSubPath();
+        g.setColour(juce::Colours::white.withAlpha(0.018f));
+        g.fillPath(sheen);
+    }
     const int t = track();
     const Pattern p = proc.current();
     const auto &tr = p.t[t];
@@ -159,81 +283,68 @@ void Edit::paint(juce::Graphics &g)
 
     /* the tracks */
     for (int i = 0; i < NTR; ++i) {
-        const juce::Rectangle<float> r(TR_X, TR_Y + (float)i * TR_H, TR_W, TR_H - 6.0f);
-        const bool on = i == t;
-        g.setColour(on ? juce::Colour(0xff1d2a33) : PANEL);
-        g.fillRoundedRectangle(r, 5.0f);
-        g.setColour(on ? CY : (hov.what == H_TRACK && hov.a == i ? DIMT : LINE));
-        g.drawRoundedRectangle(r.reduced(0.5f), 5.0f, on ? 1.8f : 1.0f);
-        g.setColour(on ? CY : TXT);
-        g.setFont(font(19.0f, true));
-        g.drawText(TR_SHORT[i], r.reduced(12.0f, 6.0f).removeFromTop(26.0f), juce::Justification::centredLeft);
-        g.setColour(DIMT);
-        g.setFont(font(12.5f, true));
-        g.drawFittedText(MACH_NAME[proc.machineOf(i)], r.reduced(12.0f, 8.0f).removeFromBottom(18.0f).toNearestInt(),
-                         juce::Justification::centredLeft, 1, 0.8f);
+        const juce::Rectangle<float> r(TR_X, TR_Y + (float)i * TR_H, TR_W, TR_H - 8.0f);
+        const bool on = i == t, over = hov.what == H_TRACK && hov.a == i;
+        if (on) { g.setColour(CY.withAlpha(0.10f)); g.fillRoundedRectangle(r, 4.0f); }
+        juce::Path box;
+        box.addRoundedRectangle(r, 4.0f);
+        glowStroke(g, box, on ? CY : CY.withAlpha(over ? 0.55f : 0.3f), on ? 1.6f : 1.0f);
+        dotText(g, TR_SHORT[i], r.reduced(12.0f, 8.0f).removeFromTop(22.0f), 17.0f, CY, juce::Justification::centredLeft, on || over);
+        dotText(g, MACH_NAME[proc.machineOf(i)], r.reduced(12.0f, 9.0f).removeFromBottom(12.0f), 10.0f, CY,
+                juce::Justification::centredLeft, on);
     }
 
-    /* the steps of the selected track */
+    /* the pages and the steps of the selected track */
     for (int i = 0; i < 4; ++i) {
         const juce::Rectangle<float> r(X0 + (float)i * (PAGE_W + 4.0f), STEP_Y, PAGE_W, STEP_H);
         const bool used = tr.length > i * 16;
-        g.setColour(i == page ? PU.withAlpha(0.35f) : PANEL);
-        g.fillRoundedRectangle(r, 4.0f);
-        g.setColour(i == page ? PU : LINE);
-        g.drawRoundedRectangle(r.reduced(0.5f), 4.0f, 1.0f);
-        g.setColour(used ? TXT : DIMT.withAlpha(0.5f));
-        g.setFont(font(14.0f, true));
-        g.drawText(juce::String(i + 1), r, juce::Justification::centred);
+        juce::Path box;
+        box.addRectangle(r);
+        if (i == page) { g.setColour(PU.withAlpha(0.22f)); g.fillRect(r); }
+        glowStroke(g, box, i == page ? PU : CY.withAlpha(used ? 0.45f : 0.18f), 1.2f);
+        dotText(g, juce::String(i + 1), r, 12.0f, i == page ? PU.brighter(0.3f) : CY, juce::Justification::centred, used);
     }
     const float sx = X0 + 4.0f * (PAGE_W + 4.0f) + 8.0f, sw = (1584.0f - sx) / 16.0f;
     const int now = proc.playing() ? proc.stepNow[t].load() : -1;
     for (int k = 0; k < 16; ++k) {
         const int s = page * 16 + k;
-        const juce::Rectangle<float> r(sx + (float)k * sw, STEP_Y, sw - 4.0f, STEP_H);
+        const juce::Rectangle<float> r(sx + (float)k * sw, STEP_Y, sw - 5.0f, STEP_H);
         const Step &st = tr.s[s];
         const bool inLen = s < tr.length;
-        juce::Colour c = st.type == TRIG_NOTE ? PU : st.type == TRIG_LOCK ? PU.withAlpha(0.35f) : PANEL;
-        if (!inLen) c = c.withMultipliedAlpha(0.35f);
-        g.setColour(c);
-        g.fillRoundedRectangle(r, 4.0f);
-        g.setColour(k % 4 == 0 ? DIMT.withAlpha(0.6f) : LINE);
-        g.drawRoundedRectangle(r.reduced(0.5f), 4.0f, 1.0f);
+        const float a = inLen ? 1.0f : 0.35f;
+        juce::Path box;
+        box.addRectangle(r);
+        glowStroke(g, box, (k % 4 == 0 ? CY.withAlpha(0.6f) : CY.withAlpha(0.35f)).withMultipliedAlpha(a), 1.1f);
+        /* a trig fills the box's upper half like a lit key; a trigless lock: a thin bar */
+        if (st.type == TRIG_NOTE) {
+            g.setColour(PU.withAlpha(0.18f * a)); g.fillRect(r.reduced(2.0f));
+            g.setColour(PU.withAlpha(0.95f * a)); g.fillRect(r.reduced(5.0f).removeFromTop(r.getHeight() * 0.42f));
+        } else if (st.type == TRIG_LOCK) {
+            g.setColour(PU.withAlpha(0.7f * a)); g.fillRect(r.reduced(5.0f).removeFromTop(4.0f));
+        }
         bool anyLock = false;
         for (const auto &l : st.lock) anyLock = anyLock || l.p != 255;
-        if (anyLock) { g.setColour(YEL); g.fillEllipse(r.getRight() - 11.0f, r.getY() + 5.0f, 6.0f, 6.0f); }
-        if (s == now) { g.setColour(CY.withAlpha(0.9f)); g.drawRoundedRectangle(r.reduced(1.0f), 4.0f, 2.0f); }
-        if (s == lockS) { g.setColour(juce::Colours::white); g.drawRoundedRectangle(r.expanded(1.5f), 5.0f, 2.2f); }
-        g.setColour(st.type == TRIG_NOTE ? TXT : DIMT);
-        g.setFont(font(11.0f, true));
-        g.drawText(juce::String(s + 1), r.reduced(5.0f, 3.0f), juce::Justification::bottomLeft);
+        if (anyLock) { g.setColour(YEL); g.fillRect(r.getRight() - 10.0f, r.getY() + 5.0f, 5.0f, 5.0f); }
+        if (s == now) { juce::Path n; n.addRectangle(r.expanded(2.0f)); glowStroke(g, n, CY, 1.6f); }
+        if (s == lockS) { juce::Path n; n.addRectangle(r.expanded(3.0f)); glowStroke(g, n, YEL, 2.0f); }
+        dotText(g, juce::String(s + 1), r.reduced(6.0f, 5.0f).removeFromBottom(10.0f), 9.0f, st.type == TRIG_NOTE ? PU.brighter(0.4f) : CY,
+                juce::Justification::centredLeft, inLen);
     }
 
     /* the groups */
     const auto &gs = groups();
     for (int gi = 0; gi < (int)gs.size(); ++gi) {
         const auto &gr = gs[(size_t)gi];
-        const juce::Rectangle<float> box(gr.x, gr.y, gr.w, G_H - 6.0f);
-        g.setColour(PANEL);
-        g.fillRoundedRectangle(box, 6.0f);
-        g.setColour(LINE);
-        g.drawRoundedRectangle(box.reduced(0.5f), 6.0f, 1.0f);
-        g.setFont(font(13.5f, true));
-        g.setColour(gr.global ? PU.brighter(0.3f) : CY);
+        const auto col = gr.global ? PU.brighter(0.25f) : CY;
         juce::String head = gr.name;
-        if (gi == 0) head << "  \xc2\xb7  " << MACH_NAME[proc.machineOf(t)] << juce::String::fromUTF8("  \xe2\x96\xbe");
-        g.drawText(juce::String::fromUTF8(head.toRawUTF8()), juce::Rectangle<float>(gr.x + 12.0f, gr.y + 4.0f, 420.0f, HEAD),
-                   juce::Justification::centredLeft);
-        if (gr.global) {
-            g.setColour(DIMT);
-            g.setFont(font(11.5f, false));
-            g.drawText("all tracks", juce::Rectangle<float>(gr.x + gr.w - 112.0f, gr.y + 4.0f, 100.0f, HEAD), juce::Justification::centredRight);
-        } else if (lockS >= 0) {
-            g.setColour(YEL);
-            g.setFont(font(11.5f, true));
-            g.drawText("LOCKS ON STEP " + juce::String(lockS + 1), juce::Rectangle<float>(gr.x + gr.w - 180.0f, gr.y + 4.0f, 168.0f, HEAD),
-                       juce::Justification::centredRight);
-        }
+        if (gi == 0) head << " - " << MACH_NAME[proc.machineOf(t)] << " >";
+        frame(g, juce::Rectangle<float>(gr.x, gr.y + 6.0f, gr.w, G_H - 14.0f), head, col);
+        if (gr.global)
+            dotText(g, "ALL TRACKS", juce::Rectangle<float>(gr.x + gr.w - 112.0f, gr.y + 12.0f, 100.0f, 12.0f), 8.5f, col,
+                    juce::Justification::centredRight, false);
+        else if (lockS >= 0)
+            dotText(g, "LOCKS ON STEP " + juce::String(lockS + 1), juce::Rectangle<float>(gr.x + gr.w - 200.0f, gr.y + 12.0f, 188.0f, 12.0f),
+                    8.5f, YEL, juce::Justification::centredRight);
         for (int k = 0; k < (int)gr.tps.size(); ++k) {
             const auto r = knobR(gi, k);
             const juce::String name = knobName(gi, k);
@@ -243,21 +354,16 @@ void Edit::paint(juce::Graphics &g)
             const float v = shown(pi);
             const bool locked = lockS >= 0 && !gr.global && d.tp < NLOCKABLE && tr.s[lockS].hasLock(d.tp);
             const bool over = hov.what == H_KNOB && hov.a == gi && hov.b == k;
-            g.setColour(none ? DIMT.withAlpha(0.35f) : (over ? TXT : DIMT.brighter(0.25f)));
-            g.setFont(font(12.0f, true));
-            g.drawFittedText(none ? juce::String("-") : name, r.withHeight(16.0f).toNearestInt(), juce::Justification::centred, 1, 0.7f);
             const float rad = juce::jmin(21.0f, r.getWidth() * 0.27f);
             const juce::Point<float> c(r.getCentreX(), r.getY() + 24.0f + rad);
             const float a0 = juce::MathConstants<float>::pi * 1.25f, a1 = juce::MathConstants<float>::pi * 2.75f;
-            if (none) { segKnob(g, juce::Rectangle<float>(rad * 2.0f + 14.0f, rad * 2.0f + 14.0f).withCentre(c), 0.0f, a0, a1, false, DIMT, true); continue; }
+            const auto kc = locked ? YEL : col;
+            dotText(g, none ? juce::String("-") : name, r.withHeight(14.0f).reduced(2.0f, 0.0f), 10.0f, kc, juce::Justification::centred, !none);
+            if (none) { segKnob(g, juce::Rectangle<float>(rad * 2.0f + 14.0f, rad * 2.0f + 14.0f).withCentre(c), 0.0f, a0, a1, false, col, true); continue; }
             const bool bip = d.kind == K_BI || d.kind == K_PAN || d.kind == K_TUNE || d.kind == K_FINE;
-            segKnob(g, juce::Rectangle<float>(rad * 2.0f + 14.0f, rad * 2.0f + 14.0f).withCentre(c), v, a0, a1, bip,
-                    locked ? YEL : (gr.global ? PU.brighter(0.25f) : CY));
-            g.setColour(locked ? YEL : TXT);
-            g.setFont(font(12.0f, false));
-            g.drawFittedText(juce::String(paramText(pi, v, gr.global ? -1 : proc.machineOf(t))),
-                             juce::Rectangle<float>(r.getX(), c.y + rad + 10.0f, r.getWidth(), 16.0f).toNearestInt(),
-                             juce::Justification::centred, 1, 0.7f);
+            segKnob(g, juce::Rectangle<float>(rad * 2.0f + 14.0f, rad * 2.0f + 14.0f).withCentre(c), v, a0, a1, bip, over ? kc.brighter(0.35f) : kc);
+            dotText(g, juce::String(paramText(pi, v, gr.global ? -1 : proc.machineOf(t))).toUpperCase(),
+                    juce::Rectangle<float>(r.getX() + 2.0f, c.y + rad + 11.0f, r.getWidth() - 4.0f, 12.0f), 9.5f, kc);
         }
     }
 }
