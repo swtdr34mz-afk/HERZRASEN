@@ -430,6 +430,11 @@ struct Panel::Pad : juce::Component
     int state = 1, shown = -1;
     float amt = 0.0f;
     int downY = 0;
+    bool hitTest(int x, int y) override   /* the pad itself, not its margin */
+    {
+        const auto c = getLocalBounds().toFloat().getCentre();
+        return std::fabs((float)x - c.x) <= L::PAD * 0.5f + 1.0f && std::fabs((float)y - c.y) <= L::PAD * 0.5f + 1.0f;
+    }
     Pad(Panel &pn, int i, uint32_t sd) : panel(pn), index(i), seed(sd)
     {
         const auto c = padCentre(i);
@@ -571,6 +576,13 @@ struct Panel::StepKey : juce::Component
         const float m = shadowMargin(h) + 8.0f;
         setBounds(juce::Rectangle<float>(L::stepX(ii) - w * 0.5f - m, L::STEP_Y - h * 0.5f - m, w + 2 * m, h + 2 * m).getSmallestIntegerContainer());
         num = juce::String(ii + 1);
+    }
+    /* only the key itself: the bounds carry a shadow margin that overlaps the neighbours (a click on step 1's right
+     * edge went to step 2, which lies above it) */
+    bool hitTest(int x, int y) override
+    {
+        const auto c = getLocalBounds().toFloat().getCentre();
+        return std::fabs((float)x - c.x) <= w * 0.5f + 1.0f && std::fabs((float)y - c.y) <= h * 0.5f + 1.0f;
     }
     void paint(juce::Graphics &g) override
     {
@@ -2041,6 +2053,18 @@ std::vector<juce::String> Panel::overlaps() const
     for (size_t i = 0; i < r.size(); ++i)
         for (size_t j = i + 1; j < r.size(); ++j)
             if (r[i].second.intersects(r[j].second)) out.push_back(r[i].first + " x " + r[j].first);
+    /* the click targets: a point on each step key's and pad's edge (2 px inside) must reach that part and no neighbour
+     * (a click on step 1's right edge once went to step 2, whose shadow margin lay above it) */
+    auto check = [&](juce::Component *c, const juce::String &name, float w, float h) {
+        const auto ctr = c->getBounds().toFloat().getCentre();
+        for (auto d : {juce::Point<float>(w * 0.5f - 2.0f, 0.0f), juce::Point<float>(-w * 0.5f + 2.0f, 0.0f),
+                       juce::Point<float>(0.0f, h * 0.5f - 2.0f), juce::Point<float>(0.0f, -h * 0.5f + 2.0f)}) {
+            const auto q = (ctr + d).roundToInt();
+            if (const_cast<Panel *>(this)->getComponentAt(q) != c) out.push_back(name + " edge goes elsewhere");
+        }
+    };
+    for (size_t i = 0; i < steps.size(); ++i) check(steps[i], "step " + juce::String((int)i + 1), steps[i]->w, steps[i]->h);
+    for (size_t i = 0; i < pads.size(); ++i) check(pads[i], "pad " + juce::String((int)i + 1), L::PAD, L::PAD);
     return out;
 }
 } // namespace hzui

@@ -1,6 +1,7 @@
 # Changes
 
 ## Unreleased
+- Fix: a click on the edge of a step key or pad no longer goes to its neighbour
 
 ## 1.0.6
 - Fixed: old hover-tip texts could stay on screen over the panel after the tip faded out (Windows, e.g. Studio One) until the window was resized. <!-- no-announce -->
