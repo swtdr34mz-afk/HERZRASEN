@@ -1,6 +1,8 @@
 # Changes
 
 ## Unreleased
+
+## 1.0.7
 - Fix: a click on the edge of a step key or pad no longer goes to its neighbour
 
 ## 1.0.6
