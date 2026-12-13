@@ -219,6 +219,7 @@ HzEditor::HzEditor(HzProcessor &p) : AudioProcessorEditor(p), proc(p), panel(p)
         juce::String l; f.param = hzui::Panel::tipParam(c, l); f.label = l;
         return f;
     });
+    swtd::fitToScreen(*this);   /* never larger than the screen it opens on, HiDPI included */
 }
 
 HzEditor::~HzEditor()
