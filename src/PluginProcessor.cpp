@@ -759,6 +759,7 @@ void HzProcessor::getStateInformation(juce::MemoryBlock &destData)
     t.setProperty("ui", (double)uiScale.load(), nullptr);
     t.setProperty("uiSet", uiScaleSet.load(), nullptr);
     t.setProperty("sel", selTrack.load(), nullptr);
+    t.setProperty("view", uiView.load(), nullptr);
     if (!morphB.empty()) t.setProperty("morphB", blob(morphB.data(), morphB.size() * sizeof(float)), nullptr);
     t.setProperty("morph", (double)morph.load(), nullptr);
     t.setProperty("preset", currentPreset.load(), nullptr);
@@ -783,6 +784,7 @@ void HzProcessor::getStateInformation(juce::MemoryBlock &destData)
             }
         }
         swtd::link::write(t, vs, "daw");
+        swtd::link::seqView(t, "view", "1");
     }
     if (auto xml = t.createXml()) copyXmlToBinary(*xml, destData);
 }
@@ -795,6 +797,7 @@ void HzProcessor::setStateInformation(const void *data, int sizeInBytes)
         uiScale.store((float)(double)t.getProperty("ui", 0.7));
         uiScaleSet.store((bool)t.getProperty("uiSet", false));
         selTrack.store(juce::jlimit(0, NTR - 1, (int)t.getProperty("sel", 0)));
+        uiView.store(juce::jlimit(0, 2, (int)t.getProperty("view", 0)));
         morph.store((float)(double)t.getProperty("morph", 0.0));
         if (t.hasProperty("morphB")) {
             std::vector<float> b((size_t)(NTR * NTP));
