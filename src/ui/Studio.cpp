@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MPL-2.0
  * Copyright (C) 2026 swtdr34mz (HERZRASEN) */
 #include "Studio.h"
+#include "../PadAudition.h"
 #include "Panel.h"
 
 using namespace hz;
@@ -462,7 +463,7 @@ void Studio::mouseDown(const juce::MouseEvent &e)
     case H_GROOVE: grooveMenu(); break;
     case H_NAME:
         if (e.mods.isPopupMenu()) trackMenu(t);
-        else { proc.selTrack.store(t); proc.hit(t, 0.85f); }
+        else { proc.selTrack.store(t); if (padaudition::on()) proc.hit(t, 0.85f); }
         break;
     case H_MUTE: proc.mutes.store(proc.mutes.load() ^ (1u << t)); break;
     case H_SOLO: proc.solos.store(proc.solos.load() ^ (1u << t)); break;
@@ -474,7 +475,7 @@ void Studio::mouseDown(const juce::MouseEvent &e)
     case H_HIST: for (int i = 0; i <= drag.idx; ++i) proc.undo(); break;
     case H_PAD: {
         const auto r = padR(t);
-        proc.hit(t, juce::jlimit(0.2f, 1.0f, 1.2f - (e.position.y - r.getY()) / r.getHeight()));
+        if (padaudition::on()) proc.hit(t, juce::jlimit(0.2f, 1.0f, 1.2f - (e.position.y - r.getY()) / r.getHeight()));
         proc.selTrack.store(t);
         break;
     }

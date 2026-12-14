@@ -81,6 +81,7 @@ public:
     void setPage(Page p);
     void pageKey(int i, const juce::ModifierKeys &m);
     void padDown(int pad, float vel, const juce::ModifierKeys &m);
+    bool mouseClick = false;   /* padDown came from a mouse click (not a key) */
     void padUp(int pad);
     void stepClick(int i, const juce::ModifierKeys &m, bool longPress);
     void arrow(int dir);

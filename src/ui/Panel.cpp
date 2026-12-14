@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MPL-2.0
  * Copyright (C) 2026 swtdr34mz (HERZRASEN) */
 #include "Panel.h"
+#include "../PadAudition.h"
 #include "Render.h"
 #include "Art.h"
 #include "DotFont.h"
@@ -545,7 +546,9 @@ struct Panel::Pad : juce::Component
         if (e.mods.isPopupMenu()) return;
         const float rel = 1.0f - (float)e.y / (float)getHeight();
         downY = e.getScreenY();
+        panel.mouseClick = true;   /* (AUDITION off: the click only selects) */
         panel.padDown(index, juce::jlimit(0.25f, 1.0f, 0.35f + 0.75f * rel), e.mods);
+        panel.mouseClick = false;
     }
     void mouseDrag(const juce::MouseEvent &e) override
     {
@@ -1483,7 +1486,7 @@ void Panel::padDown(int i, float vel, const juce::ModifierKeys &m)
         return;
     default: break;
     }
-    if (!trkLatch) proc.hit(i, vel);
+    if (!trkLatch && (!mouseClick || padaudition::on())) proc.hit(i, vel);
     if (!trkLatch && stepRec) stepRecWrite(i, vel, 127);
     proc.selTrack.store(i);
     knobs[2]->rebind(pidx(i, TP_A_VOL));
