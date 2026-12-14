@@ -1,6 +1,7 @@
 # Changes
 
 ## Unreleased
+- Fix: the SAVE PRESET window closes after SAVE or Cancel
 
 ## 1.0.10
 - The top bar's views are now PANEL, SOUND (was EDIT) and SEQ (was STUDIO, the step sequencer); the plugin opens again in the view it was left in

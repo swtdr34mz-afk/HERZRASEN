@@ -136,8 +136,13 @@ void Bar::saveDialog()
     dialog->addButton("SAVE", 1, juce::KeyPress(juce::KeyPress::returnKey));
     dialog->addButton("Cancel", 0, juce::KeyPress(juce::KeyPress::escapeKey));
     dialog->enterModalState(true, juce::ModalCallbackFunction::create([this](int r) {
-        if (r == 1 && dialog) {
-            auto name = dialog->getTextEditorContents("name");
+        juce::String name = dialog ? dialog->getTextEditorContents("name") : juce::String();
+        // the window does not close by itself (it is ours, not deleted when dismissed): hide it, free it after the callback
+        if (dialog)
+            dialog->setVisible(false);
+        juce::Component::SafePointer<Bar> sp(this);   /* (made here: MSVC cannot take "this" in a nested lambda's init) */
+        juce::MessageManager::callAsync([sp] { if (sp) sp->dialog.reset(); });
+        if (r == 1) {
             if (proc.savePreset(name) < 0)
                 juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon, "SAVE PRESET",
                                                        "Could not write into " + HzProcessor::presetFolder().getFullPathName());

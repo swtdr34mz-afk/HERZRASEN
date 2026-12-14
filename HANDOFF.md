@@ -1,5 +1,16 @@
 # HANDOFF - HERZRASEN (in the spirit of the Analog Rytm MKII)
 
+## Stand (14.12.2026)
+- **1.0.8 draußen** (5 Dateien, Discord-Post gesendet). Seit 1.0.1:
+  - 1.0.2 Tap Tempo geht in der DAW (eigenes Tempo `ownTempo`, FUNC+TAP folgt wieder der DAW).
+  - 1.0.3 EDIT-Ansicht im LCD-Look mit den Segment-Reglern von PROBLEM 6 (src/ui/Edit.cpp).
+  - 1.0.4 FUNC lange halten = halten statt einrasten.
+  - 1.0.7 Rand-Klick auf Step 1 löste Step 2 aus: hitTest für Steps und Pads, snapshot prüft Randpunkte.
+  - 1.0.8 Mutes/Solos im Projekt gespeichert, MUTE- und SOLO-Tasten links neben den Pads, REPEAT+Pad = Solo im MUTE-Modus.
+- **PR #14** (offen): SAVE-PRESET-Fenster schloss nach SAVE/Cancel nicht (AlertWindow nie versteckt). Geht als 1.0.9.
+- Ansichtsknöpfe noch PANEL | STUDIO | EDIT: laut neuer Regel PANEL | SOUND | SEQ, noch nicht umgestellt.
+- Mac-Runner sind oft stundenlang belegt (Sammel-Updates in vielen Repos); Fallback: build.yml per workflow_dispatch mit mac_runner=macos-15-intel, only_mac=true, release_tag=vX.
+
 ## Stand (12.12.2026)
 - **1.0.0 ist draußen** (alle Plattformen), Homepage-Karte + Manual live (Homepage-PR #107), Discord-Post im vst-Kanal gesendet. Default-Branch = `main`.
 - Panne: zuerst ging v0.0.0 raus (Platzhalter-VERSION). Fix: PR #2 (auto-release überspringt 0.0.0). **Release v0.0.0 muss Tom im GitHub-UI löschen** (Proxy darf das nicht). Denselben Workflow-Fix in andere neue Repos (HOLYMOLY, SAUNA, DOPPELKOPF, BA-55-VST, DROHNE …) per Freitags-Sammelupdate.
