@@ -13,12 +13,17 @@
  *   params  the host names of its knobs (getParameterName), "|" between them; the host finds the knob by name
  *   len     the playing pattern's length for this voice, in steps
  *   steps   one velocity per step (1..127), 0 = no trig: the pattern that plays now
- *   daw     the name of the state property that quiets the plugin's own sequencer (MIDI notes play the voices).
- *           A host that plays the pattern itself sets it to 1 and loads the state back, once.
+ *   steps may be empty: the machine has no pattern to hand over (the host keeps its own).
+ *   daw / dawValue  the state property (on the state's top) that quiets the plugin's own sequencer and the value
+ *           that does it ("mode" = "DAW", or "daw" = "1"). A host that plays the pattern itself sets it and loads
+ *           the state back, once. A machine without such a mode leaves both out.
  *
  * Change it here only (swtd-common), then copy it to every plugin (tools/sync.sh). */
 #pragma once
 #include <juce_data_structures/juce_data_structures.h>
+#if JUCE_MODULE_AVAILABLE_juce_audio_processors
+ #include <juce_audio_processors/juce_audio_processors.h>
+#endif
 #include <vector>
 
 namespace swtd::link
@@ -35,11 +40,11 @@ struct Voice
 inline const juce::Identifier tag { "SWTDLINK" };
 
 /* plugin side: add to the state before it is saved */
-inline void write (juce::ValueTree& state, const std::vector<Voice>& voices, const juce::String& dawProperty)
+inline juce::ValueTree make (const std::vector<Voice>& voices, const juce::String& dawProperty, const juce::String& dawValue)
 {
     juce::ValueTree t (tag);
     t.setProperty ("version", 1, nullptr);
-    if (dawProperty.isNotEmpty()) t.setProperty ("daw", dawProperty, nullptr);
+    if (dawProperty.isNotEmpty()) { t.setProperty ("daw", dawProperty, nullptr); t.setProperty ("dawValue", dawValue, nullptr); }
     for (auto& v : voices)
     {
         juce::ValueTree c ("VOICE");
@@ -52,9 +57,40 @@ inline void write (juce::ValueTree& state, const std::vector<Voice>& voices, con
         c.setProperty ("steps", st.joinIntoString (","), nullptr);
         t.addChild (c, -1, nullptr);
     }
-    state.removeChild (state.getChildWithName (tag), nullptr);
-    state.addChild (t, -1, nullptr);
+    return t;
 }
+
+/* plugin side: add to the state before it is saved (a ValueTree state, or an XmlElement one) */
+inline void write (juce::ValueTree& state, const std::vector<Voice>& voices, const juce::String& dawProperty = {}, const juce::String& dawValue = "1")
+{
+    state.removeChild (state.getChildWithName (tag), nullptr);
+    state.addChild (make (voices, dawProperty, dawValue), -1, nullptr);
+}
+
+inline void write (juce::XmlElement& state, const std::vector<Voice>& voices, const juce::String& dawProperty = {}, const juce::String& dawValue = "1")
+{
+    while (auto* old = state.getChildByName (tag.toString())) state.removeChildElement (old, true);
+    if (auto x = make (voices, dawProperty, dawValue).createXml()) state.addChildElement (x.release());
+}
+
+#if JUCE_MODULE_AVAILABLE_juce_audio_processors
+/* the host names of a voice's knobs: every parameter whose id (split at '_') or name (split at spaces) holds one
+   of the voice's words, e.g. {"kick"} finds kick_level, send_kick, col_kick; {"bd1"} finds "BD1 ATTACK" */
+inline juce::StringArray knobs (juce::AudioProcessor& p, const juce::StringArray& words)
+{
+    juce::StringArray out;
+    for (auto* prm : p.getParameters())
+    {
+        const juce::String name = prm->getName (128);
+        juce::StringArray toks = juce::StringArray::fromTokens (name.toLowerCase(), " ", {});
+        if (auto* w = dynamic_cast<juce::AudioProcessorParameterWithID*> (prm))
+            toks.addArray (juce::StringArray::fromTokens (w->paramID.toLowerCase(), "_", {}));
+        for (auto& wd : words)
+            if (toks.contains (wd.toLowerCase())) { out.addIfNotAlreadyThere (name); break; }
+    }
+    return out;
+}
+#endif
 
 /* host side: the voices, empty when the plugin has no SWTD Link */
 inline std::vector<Voice> read (const juce::ValueTree& state)
@@ -79,4 +115,5 @@ inline std::vector<Voice> read (const juce::ValueTree& state)
 }
 
 inline juce::String dawProperty (const juce::ValueTree& state) { return state.getChildWithName (tag)["daw"].toString(); }
+inline juce::String dawValue (const juce::ValueTree& state) { return state.getChildWithName (tag).getProperty ("dawValue", "1").toString(); }
 }
