@@ -63,7 +63,7 @@ void Bar::paint(juce::Graphics &g)
         juce::String t = b == B_PREV ? juce::String::fromUTF8("\xe2\x97\x80") : b == B_NEXT ? juce::String::fromUTF8("\xe2\x96\xb6")
                          : b == B_SAVE ? "SAVE" : b == B_SMALLER ? "A-" : b == B_BIGGER ? "A+"
                          : b == B_AUDITION ? "AUDITION"
-                         : b == B_STUDIO ? (view == 1 ? "PANEL" : "STUDIO") : b == B_EDIT ? (view == 2 ? "PANEL" : "EDIT")
+                         : b == B_STUDIO ? (view == 1 ? "PANEL" : "SEQ") : b == B_EDIT ? (view == 2 ? "PANEL" : "SOUND")
                          : juce::String::fromUTF8("MIDI \xe2\x86\x97");
         if (b == B_AUDITION) {   /* an LED: lit while a pad click also plays the pad */
             const bool on = padaudition::on();
@@ -193,7 +193,9 @@ HzEditor::HzEditor(HzProcessor &p) : AudioProcessorEditor(p), proc(p), panel(p)
         edit.setVisible(bar.view == 2);
         panel.setVisible(bar.view == 0);
         if (bar.view == 1) studio.grabKeyboardFocus(); else if (bar.view == 2) edit.grabKeyboardFocus(); else panel.grabKeyboardFocus();
+        proc.uiView.store(bar.view);                 /* it opens again where it was left */
     };
+    if (proc.uiView.load() != 0) { bar.view = juce::jlimit(0, 2, proc.uiView.load()); bar.onStudio(); }
     if (std::getenv("HZ_STUDIO") != nullptr) { bar.view = 1; bar.onStudio(); }   /* (the snapshot tool's) */
     if (std::getenv("HZ_EDIT") != nullptr) { bar.view = 2; bar.onStudio(); }
     zoom = std::make_unique<szoom::Driver>(holder, panel, (float)hzui::Panel::W, (float)hzui::Panel::H, juce::Colour(0xffa8161a),

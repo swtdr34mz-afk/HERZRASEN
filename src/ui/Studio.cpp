@@ -108,7 +108,7 @@ void Studio::paint(juce::Graphics &g)
     };
     g.setColour(DIMT);
     g.setFont(font(15.0f, true));
-    g.drawText("STUDIO", juce::Rectangle<float>(NAME_X, 16.0f, 120.0f, 34.0f), juce::Justification::centredLeft);
+    g.drawText("SEQ", juce::Rectangle<float>(NAME_X, 16.0f, 120.0f, 34.0f), juce::Justification::centredLeft);
     for (int pg = 0; pg < 4; ++pg) button(pageR(pg), juce::String(pg * 16 + 1) + "-" + juce::String(pg * 16 + 16), pg == page && !padsView, 12.0f);
     button(PADS_R, "PADS", padsView);
     button(SEL_R, "SEL", selMode);
