@@ -1,6 +1,7 @@
 # Changes
 
 ## Unreleased
+- Fix: track mutes and solos are saved with the project
 
 ## 1.0.7
 - Fix: a click on the edge of a step key or pad no longer goes to its neighbour

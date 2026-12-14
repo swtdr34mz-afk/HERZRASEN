@@ -761,6 +761,8 @@ void HzProcessor::getStateInformation(juce::MemoryBlock &destData)
     if (!morphB.empty()) t.setProperty("morphB", blob(morphB.data(), morphB.size() * sizeof(float)), nullptr);
     t.setProperty("morph", (double)morph.load(), nullptr);
     t.setProperty("preset", currentPreset.load(), nullptr);
+    t.setProperty("mutes", (int)mutes.load(), nullptr);   /* the track mutes and solos are part of the project (a user saw them all off after loading) */
+    t.setProperty("solos", (int)solos.load(), nullptr);
     if (auto xml = t.createXml()) copyXmlToBinary(*xml, destData);
 }
 
@@ -778,6 +780,8 @@ void HzProcessor::setStateInformation(const void *data, int sizeInBytes)
             if (unblob(t.getProperty("morphB").toString(), b.data(), b.size() * sizeof(float))) morphB = b;
         }
         currentPreset.store((int)t.getProperty("preset", 0));
+        mutes.store((uint32_t)(int)t.getProperty("mutes", 0));
+        solos.store((uint32_t)(int)t.getProperty("solos", 0));
     }
 }
 

@@ -26,10 +26,15 @@ int main(int argc, char **argv)
     /* the state: out and back in, the same */
     {
         juce::MemoryBlock mb;
+        proc.mutes.store(0b101u);   /* the mutes and solos travel with the project */
+        proc.solos.store(0b1000u);
         proc.getStateInformation(mb);
         HzProcessor b;
         b.setStateInformation(mb.getData(), (int)mb.getSize());
-        const bool same = !b.patternEmpty(0) && std::fabs(b.value(hz::gidx(hz::G_TEMPO)) - proc.value(hz::gidx(hz::G_TEMPO))) < 1e-4f;
+        const bool same = !b.patternEmpty(0) && std::fabs(b.value(hz::gidx(hz::G_TEMPO)) - proc.value(hz::gidx(hz::G_TEMPO))) < 1e-4f
+                          && b.mutes.load() == 0b101u && b.solos.load() == 0b1000u;
+        proc.mutes.store(0);
+        proc.solos.store(0);
         std::printf("state round trip: %s\n", same ? "passed" : "FAILED");
         fails += same ? 0 : 1;
     }
