@@ -56,6 +56,7 @@ static const swtd::ManLine kManual[] = {
     { 'R', "FX", "The FX key: the page keys become SETUP, DELAY, REVERB, DIST, COMP and FX LFO. COMP shows its gain reduction at the bottom of the display." },
     { 'H', "Performance", "" },
     { 'R', "MUTE", "The pads mute and unmute tracks." },
+    { 'R', "MUTE / SOLO KEYS", "Left of the pads: MUTE - the pads mute and unmute tracks; SOLO - a pad plays only that track (more pads: more solos, soloed pads light up). Press the key again: back to playing. FUNC + SOLO: all solos off. In MUTE mode REPEAT + pad solos too. Mutes and solos are saved with the project." },
     { 'R', "KEYS", "The pads play the selected track chromatically." },
     { 'R', "SCENE", "A pad held: its scene sets the knobs it holds. Hold a pad and turn an encoder: that knob goes into the scene. FUNC + pad: the scene stays on." },
     { 'R', "MACRO / QUICK", "A pad held: its macro pushes its knobs; drag up for more. MACRO AMOUNT scales them all. Hold a pad and turn an encoder: that knob goes into the macro." },
