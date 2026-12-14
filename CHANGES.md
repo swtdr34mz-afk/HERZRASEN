@@ -1,6 +1,7 @@
 # Changes
 
 ## Unreleased
+- Fix: the SAVE PRESET window closes after SAVE or Cancel
 
 ## 1.0.8
 - MUTE and SOLO keys next to the pads; REPEAT + pad solos in MUTE mode
