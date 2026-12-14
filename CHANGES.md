@@ -1,6 +1,8 @@
 # Changes
 
 ## Unreleased
+
+## 1.0.9
 - New AUDITION switch in the top bar: turn it off and a click on a pad only selects it (to edit its sound in peace), MIDI, keys and the sequencer still play. One setting for all my drum machines, remembered
 
 ## 1.0.8
