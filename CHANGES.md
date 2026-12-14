@@ -1,6 +1,7 @@
 # Changes
 
 ## Unreleased
+- SWTD Link: in the D4WN DAW the step rack names its lanes after the twelve voices, each lane locks its own voice's knobs, and the playing pattern comes over with it
 
 ## 1.0.7
 - Fix: a click on the edge of a step key or pad no longer goes to its neighbour

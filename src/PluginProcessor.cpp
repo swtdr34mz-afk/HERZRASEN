@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MPL-2.0
  * Copyright (C) 2026 swtdr34mz (HERZRASEN) */
 #include "PluginProcessor.h"
+#include "SwtdLink.h"
 #include "PluginEditor.h"
 #include <cmath>
 #include <cstring>
@@ -761,6 +762,28 @@ void HzProcessor::getStateInformation(juce::MemoryBlock &destData)
     if (!morphB.empty()) t.setProperty("morphB", blob(morphB.data(), morphB.size() * sizeof(float)), nullptr);
     t.setProperty("morph", (double)morph.load(), nullptr);
     t.setProperty("preset", currentPreset.load(), nullptr);
+    {
+        /* SWTD Link: a host (D4WN) reads the voices, their knobs and the playing pattern from here */
+        std::vector<swtd::link::Voice> vs((size_t)NTR);
+        for (int tr = 0; tr < NTR; ++tr) {
+            vs[(size_t)tr].name = hz::TR_NAME[tr];
+            vs[(size_t)tr].note = hz::TR_NOTE[tr];
+        }
+        for (auto &d : hz::params())
+            if (d.track >= 0 && d.track < NTR) vs[(size_t)d.track].params.add(d.name);
+        const juce::SpinLock::ScopedLockType l(lock);
+        const auto &pat = pats[(size_t)juce::jlimit(0, NPAT - 1, curPat.load())];
+        for (int tr = 0; tr < NTR; ++tr) {
+            auto &ts = pat.t[tr];
+            auto &v = vs[(size_t)tr];
+            v.length = juce::jlimit(1, (int)hz::NSTEP, (int)ts.length);
+            for (int st = 0; st < v.length; ++st) {
+                auto &x = ts.s[st];
+                v.steps.push_back(x.type == hz::TRIG_NOTE && !x.mute ? (x.vel <= 127 ? juce::jmax(1, (int)x.vel) : 100) : 0);
+            }
+        }
+        swtd::link::write(t, vs, "daw");
+    }
     if (auto xml = t.createXml()) copyXmlToBinary(*xml, destData);
 }
 
