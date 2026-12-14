@@ -129,7 +129,8 @@ void Bar::saveDialog()
         // the window does not close by itself (it is ours, not deleted when dismissed): hide it, free it after the callback
         if (dialog)
             dialog->setVisible(false);
-        juce::MessageManager::callAsync([sp = juce::Component::SafePointer<Bar>(this)] { if (sp) sp->dialog.reset(); });
+        juce::Component::SafePointer<Bar> sp(this);   /* (made here: MSVC cannot take "this" in a nested lambda's init) */
+        juce::MessageManager::callAsync([sp] { if (sp) sp->dialog.reset(); });
         if (r == 1) {
             if (proc.savePreset(name) < 0)
                 juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon, "SAVE PRESET",
