@@ -1,6 +1,8 @@
 # Changes
 
 ## Unreleased
+
+## 1.0.10
 - The top bar's views are now PANEL, SOUND (was EDIT) and SEQ (was STUDIO, the step sequencer); the plugin opens again in the view it was left in
 - SWTD Link: in the D4WN DAW the step rack names its lanes after the twelve voices, each lane locks its own voice's knobs, and the playing pattern comes over with it <!-- no-announce -->
 
