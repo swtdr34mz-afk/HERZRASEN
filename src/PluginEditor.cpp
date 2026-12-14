@@ -2,6 +2,7 @@
  * Copyright (C) 2026 swtdr34mz (HERZRASEN) */
 #include "PluginEditor.h"
 #include "WindowSize.h"
+#include "PadAudition.h"
 
 namespace hzui
 {
@@ -12,7 +13,7 @@ const juce::Colour YELLOW(0xffd4e2ee), AMBER(0xff84ff40);
 
 juce::Rectangle<float> Bar::box(int b) const
 {
-    static const float X[NB][2] = {{14, 40}, {60, 40}, {110, 430}, {552, 90}, {1486, 46}, {1540, 46}, {1176, 104}, {1290, 92}, {1062, 104}};
+    static const float X[NB][2] = {{14, 40}, {60, 40}, {110, 430}, {552, 90}, {1486, 46}, {1540, 46}, {1176, 104}, {1290, 92}, {1062, 104}, {934, 118}};
     return {X[b][0], 7.0f, X[b][1], (float)H - 14.0f};
 }
 
@@ -61,8 +62,18 @@ void Bar::paint(juce::Graphics &g)
         g.setFont(font(17.0f, true));
         juce::String t = b == B_PREV ? juce::String::fromUTF8("\xe2\x97\x80") : b == B_NEXT ? juce::String::fromUTF8("\xe2\x96\xb6")
                          : b == B_SAVE ? "SAVE" : b == B_SMALLER ? "A-" : b == B_BIGGER ? "A+"
+                         : b == B_AUDITION ? "AUDITION"
                          : b == B_STUDIO ? (view == 1 ? "PANEL" : "SEQ") : b == B_EDIT ? (view == 2 ? "PANEL" : "SOUND")
                          : juce::String::fromUTF8("MIDI \xe2\x86\x97");
+        if (b == B_AUDITION) {   /* an LED: lit while a pad click also plays the pad */
+            const bool on = padaudition::on();
+            const auto c = juce::Point<float>(r.getX() + 13.0f, r.getCentreY());
+            if (on) { g.setColour(juce::Colour(0xff3ee8f0).withAlpha(0.28f)); g.fillEllipse(c.x - 7.0f, c.y - 7.0f, 14.0f, 14.0f); }
+            g.setColour(on ? juce::Colour(0xff3ee8f0) : juce::Colour(0xff1c2a2c));
+            g.fillEllipse(c.x - 4.0f, c.y - 4.0f, 8.0f, 8.0f);
+            g.setColour(juce::Colour(0xffeae2d2));
+            r = r.withTrimmedLeft(16.0f);
+        }
         g.drawFittedText(t, r.toNearestInt(), juce::Justification::centred, 1, 0.8f);
     }
     g.setColour(YELLOW);
@@ -71,7 +82,7 @@ void Bar::paint(juce::Graphics &g)
     g.drawText("SIZE", juce::Rectangle<float>(1410, 0, 66, (float)H), juce::Justification::centredRight);
     g.setColour(juce::Colour(0xff8f8676));
     g.setFont(font(13.0f, false));
-    g.drawFittedText(juce::String::fromUTF8("right-click a step: lock it  \xc2\xb7  keys: pads, space"), juce::Rectangle<float>(756, 0, 296, (float)H).toNearestInt(), juce::Justification::centredLeft, 1, 0.8f);
+    g.drawFittedText(juce::String("right-click a step: lock it"), juce::Rectangle<float>(756, 0, 170, (float)H).toNearestInt(), juce::Justification::centredLeft, 1, 0.8f);
 }
 
 void Bar::presetMenu()
@@ -151,6 +162,7 @@ void Bar::mouseDown(const juce::MouseEvent &e)
     case B_BIGGER: if (onSize) onSize(0.1f); break;
     case B_STUDIO: view = view == 1 ? 0 : 1; if (onStudio) onStudio(); break;
     case B_EDIT: view = view == 2 ? 0 : 2; if (onStudio) onStudio(); break;
+    case B_AUDITION: padaudition::set(!padaudition::on()); break;
     default: break;
     }
     timerCallback();

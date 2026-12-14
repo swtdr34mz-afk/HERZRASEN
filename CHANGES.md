@@ -4,6 +4,13 @@
 - The top bar's views are now PANEL, SOUND (was EDIT) and SEQ (was STUDIO, the step sequencer); the plugin opens again in the view it was left in
 - SWTD Link: in the D4WN DAW the step rack names its lanes after the twelve voices, each lane locks its own voice's knobs, and the playing pattern comes over with it <!-- no-announce -->
 
+## 1.0.9
+- New AUDITION switch in the top bar: turn it off and a click on a pad only selects it (to edit its sound in peace), MIDI, keys and the sequencer still play. One setting for all my drum machines, remembered
+
+## 1.0.8
+- MUTE and SOLO keys next to the pads; REPEAT + pad solos in MUTE mode
+- Fix: track mutes and solos are saved with the project
+
 ## 1.0.7
 - Fix: a click on the edge of a step key or pad no longer goes to its neighbour
 

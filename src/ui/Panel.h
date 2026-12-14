@@ -74,12 +74,14 @@ public:
     void resetSlot(int k);
     bool func(const juce::ModifierKeys &m) const { return funcLatch || funcHold || m.isShiftDown(); }
     bool funcHold = false;                     /* FUNC held long: it stays on for every key until FUNC is pressed again */
-    juce::Component *fnKey = nullptr;
+    juce::Component *fnKey = nullptr, *rtKey = nullptr;
+    bool soloPads = false;                     /* MUTE mode: the pads solo (REPEAT) */
     double fnDownAt = 0.0;
     juce::String pageName() const;
     void setPage(Page p);
     void pageKey(int i, const juce::ModifierKeys &m);
     void padDown(int pad, float vel, const juce::ModifierKeys &m);
+    bool mouseClick = false;   /* padDown came from a mouse click (not a key) */
     void padUp(int pad);
     void stepClick(int i, const juce::ModifierKeys &m, bool longPress);
     void arrow(int dir);
