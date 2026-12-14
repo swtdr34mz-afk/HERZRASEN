@@ -1,6 +1,8 @@
 # Changes
 
 ## Unreleased
+
+## 1.0.11
 - Fix: the SAVE PRESET window closes after SAVE or Cancel
 
 ## 1.0.10
