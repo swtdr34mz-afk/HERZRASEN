@@ -10,6 +10,7 @@ static const swtd::TipText kTips[] = {
     { "QUICK", u8"The pads become performance macros." },
     { "PLAY", u8"Pads play and select tracks. FUNC: save the kit." },
     { "MUTE", u8"Pads mute tracks." },
+    { "SOLO", u8"Pads solo tracks. FUNC: all solos off." },
     { "KEYS", u8"Pads play the selected track chromatically." },
     { "SCENE", u8"Pads hold scenes." },
     { "MACRO", u8"Pads push performance macros." },

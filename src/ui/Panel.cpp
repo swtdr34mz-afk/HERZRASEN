@@ -985,6 +985,20 @@ void Panel::build()
         funcLatch = !funcLatch;
     };
     fnKey = fn;
+    /* MUTE and SOLO right by the pads (a user wish): the pads mute or solo the tracks; again: back to play */
+    auto *mk = key(108.0f, 447.0f, 56.0f, 30.0f, "MUTE");
+    mk->lit = [this] { return padMode == PM_MUTE && !soloPads ? 1.0f : 0.0f; };
+    mk->onDown = [this](const juce::ModifierKeys &) {
+        if (padMode == PM_MUTE && !soloPads) { padMode = PM_PLAY; message("PLAY MODE"); return; }
+        padMode = PM_MUTE; soloPads = false; message("MUTE", "A PAD: MUTE / UNMUTE");
+    };
+    auto *sk = key(108.0f, 597.0f, 56.0f, 30.0f, "SOLO");
+    sk->lit = [this] { return padMode == PM_MUTE && soloPads ? 1.0f : (proc.solos.load() != 0 ? 0.35f : 0.0f); };
+    sk->onDown = [this](const juce::ModifierKeys &m) {
+        if (func(m)) { funcLatch = false; proc.solos.store(0); message("SOLO OFF", "ALL TRACKS PLAY"); return; }   /* FUNC + SOLO: all solos off */
+        if (padMode == PM_MUTE && soloPads) { padMode = PM_PLAY; soloPads = false; message("PLAY MODE"); return; }
+        padMode = PM_MUTE; soloPads = true; message("SOLO", "A PAD: ONLY IT PLAYS");
+    };
     auto *trk = key(108.0f, 525.0f, 56.0f, 38.0f, "TRK");
     trk->lit = [this] { return trkLatch ? 1.0f : 0.0f; };
     trk->onDown = [this](const juce::ModifierKeys &m) {
@@ -992,7 +1006,7 @@ void Panel::build()
         trkLatch = !trkLatch;
     };
     auto *rt = key(108.0f, 668.0f, 56.0f, 38.0f, "REPEAT");
-    rt->lit = [this] { return rtrg ? 1.0f : 0.0f; };
+    rt->lit = [this] { return (padMode == PM_MUTE ? soloPads : rtrg) ? 1.0f : 0.0f; };
     rt->onDown = [this](const juce::ModifierKeys &m) {
         if (func(m)) {   /* FUNC + RTRG: the click track on/off */
             funcLatch = false;
@@ -1001,7 +1015,13 @@ void Panel::build()
             message(on ? "CLICK ON" : "CLICK OFF", "VOLUME: SETUP 2");
             return;
         }
+        if (padMode == PM_MUTE) {   /* in MUTE: REPEAT switches the pads to solo (held, or pressed once with a mouse) */
+            soloPads = !soloPads;
+            message(soloPads ? "SOLO" : "MUTE", soloPads ? "A PAD: ONLY IT PLAYS" : "A PAD: MUTE / UNMUTE");
+            return;
+        }
         rtrg = !rtrg; message(rtrg ? "RETRIG PADS ON" : "RETRIG PADS OFF", "A HELD PAD REPEATS IN 1/16"); };
+    rtKey = rt;
     /* YES / NO, the arrows */
     auto *yes = key(828.0f, 392.0f, 46.0f, 36.0f, "YES");
     yesK = yes;
@@ -1443,7 +1463,12 @@ void Panel::padDown(int i, float vel, const juce::ModifierKeys &m)
 {
     padHeld = i;
     switch (padMode) {
-    case PM_MUTE: proc.mutes.store(proc.mutes.load() ^ (1u << i)); return;
+    case PM_MUTE:
+        if (soloPads || (rtKey != nullptr && rtKey->isMouseButtonDown())) {   /* REPEAT + pad: solo, as on the original */
+            proc.solos.store(proc.solos.load() ^ (1u << i));
+            message(proc.solos.load() ? "SOLO" : "SOLO OFF", proc.solos.load() ? juce::String(TR_SHORT[i]) : juce::String("ALL TRACKS PLAY"));
+        } else proc.mutes.store(proc.mutes.load() ^ (1u << i));
+        return;
     case PM_CHRO:
         proc.hit(sel(), vel, i - 5);
         if (stepRec) stepRecWrite(sel(), vel, i - 5);
@@ -1757,7 +1782,10 @@ void Panel::poll()
     /* the pads: lit (cyan), flashing on a hit; muted ones dark; in SCENE/PERF the active ones */
     for (int i = 0; i < 12; ++i) {
         int st = 1;
-        if (padMode == PM_MUTE) st = (proc.mutes.load() >> i) & 1 ? 0 : 1;
+        if (padMode == PM_MUTE) {   /* soloed: the selected-track look; silenced by a solo or a mute: dark */
+            const uint32_t so = proc.solos.load();
+            st = (so >> i) & 1 ? 3 : (((proc.mutes.load() >> i) & 1) || so != 0 ? 0 : 1);
+        }
         else if (padMode == PM_SCENE) st = proc.sceneOn.load() == i ? 2 : 1;
         else if (padMode == PM_PERF) st = proc.perfAmt[i].load() > 0.0f ? 2 : 1;
         else if (padMode == PM_CHRO) st = 1;
@@ -1887,6 +1915,7 @@ juce::Image Panel::makeBackground(float sc)
     sub(g, "Direct", 227.0f, 168.0f);
     sub(g, "Mute", 378.0f, 168.0f);
     sub(g, "Save Project", 108.0f, 257.0f);
+    sub(g, "Solo Off", 108.0f, 628.0f);
     const char *const MS[5] = {"Kit", "Sound", "Track", "Pattern", "Song"};
     const float MODE_X[5] = {227.0f, 303.0f, 377.0f, 451.0f, 526.0f};
     for (int i = 0; i < 5; ++i) sub(g, MS[i], MODE_X[i], 257.0f, 70.0f);

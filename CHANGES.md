@@ -1,6 +1,7 @@
 # Changes
 
 ## Unreleased
+- MUTE and SOLO keys next to the pads; REPEAT + pad solos in MUTE mode
 - Fix: track mutes and solos are saved with the project
 
 ## 1.0.7
