@@ -1,6 +1,8 @@
 # Changes
 
 ## Unreleased
+
+## 1.0.12
 - New: SONG MODE. The list key records a song (patterns in turn, the same one again plays it once more) and plays it from the top on PLAY. FUNC + list key: a new song. Saved with the project.
 - Fix: a chain with the same pattern twice in a row no longer skips or stops.
 
