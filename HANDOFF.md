@@ -2,10 +2,10 @@
 
 ## Stand (15.12.2026) – Etappe 2
 - SONG MODE: PR #17 gemergt (Listen-Taste nimmt Song auf, Klick an/aus, FUNC = neu; Logik dsp/Song.h, Tests in engine_tests). Chain-Fix: gleiche Patterns hintereinander.
-- MIDI-SPUREN: PR #18 (Rechtsklick auf Spur in SEQ/SOUND → MIDI out Off / MIDI only / MIDI + Sound, Kanal, Grundton; Engine `midiOut`, Processor Note-on/off, Plugin hat MIDI-Ausgang).
+- MIDI-SPUREN + RESAMPLING: PR #19 (Resampling: SEQ → Rechtsklick Spur → Resample, nächster Durchlauf der Summe wird WAV in Documents/HERZRASEN/Resampled + Sample der Spur, Test in tools/snapshot.cpp; MIDI: Rechtsklick auf Spur in SEQ/SOUND → MIDI out Off / MIDI only / MIDI + Sound, Kanal, Grundton; Engine `midiOut`, Processor Note-on/off, Plugin hat MIDI-Ausgang).
 - tools/manual.py auf SEQ/SOUND-Namen gebracht (vorher hätte ein Neu-Erzeugen die alten Namen zurückgeholt).
-- Noch offen Etappe 2: Resampling, Sample-Chains, Multi-Map, Slicing nach Transienten, fehlende Trig-Bedingungen prüfen, P-Lock als Sound prüfen (Sound-Locks gibt es schon), Song-Zeile im OLED + Song bearbeiten. Homepage-Manual (content.py) um SONG und MIDI TRACKS ergänzen.
-- Nächster Schritt: Resampling auf neuem Branch von main.
+- Noch offen Etappe 2: Sample-Chains, Multi-Map, Slicing nach Transienten, fehlende Trig-Bedingungen prüfen, P-Lock als Sound prüfen (Sound-Locks gibt es schon), Song-Zeile im OLED + Song bearbeiten. Homepage-Manual (content.py) um SONG und MIDI TRACKS ergänzen.
+- Nächster Schritt: Sample-Chains auf neuem Branch von main (nach Merge von #19).
 
 ## Stand (14.12.2026)
 - **1.0.8 draußen** (5 Dateien, Discord-Post gesendet). Seit 1.0.1:
