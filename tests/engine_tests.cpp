@@ -4,6 +4,7 @@
  * voices; the envelopes; the sequencer (steps, length, speed, micro timing, retrigs, every trig condition, parameter
  * locks, trigless locks); the LFO; the hearing safety; no work when nothing plays. */
 #include "Engine.h"
+#include "Song.h"
 #include <cmath>
 #include <cstdio>
 #include <memory>
@@ -66,6 +67,18 @@ static void shortKit(Engine &e)
 
 int main()
 {
+    {   /* SONG MODE: rows in turn with their repeats, from the top again; picks become rows; saved and read back */
+        Song sg = Song::fromPicks({ 3, 3, 5, 7, 7, 7 });
+        CHECK(sg.rows.size() == 3 && sg.rows[0].reps == 2 && sg.rows[2].reps == 3, "song: picks -> rows");
+        std::vector<int> played { sg.first() };
+        for (int k = 0; k < 7; ++k) played.push_back(sg.advance());
+        CHECK((played == std::vector<int>{ 3, 3, 5, 7, 7, 7, 3, 3 }), "song: order with repeats, then from the top");
+        Song back = Song::parse(sg.toString(), 128);
+        CHECK(back.toString() == "3:2,5:1,7:3", "song: saved and read back (%s)", back.toString().c_str());
+        CHECK(Song::parse("999:0,x", 128).rows.size() == 2 && Song::parse("999:0", 128).rows[0].pat == 127, "song: bad text stays in range");
+        Song none; CHECK(none.advance() == -1 && none.first() == -1, "song: empty song plays nothing");
+    }
+
     /* every machine, every track that may run it, three rates: it sounds, stays finite, under -3 dBFS, dies away */
     for (float sr : {44100.0f, 48000.0f, 96000.0f}) {
         for (int t = 0; t < NTR; ++t)

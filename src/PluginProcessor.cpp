@@ -217,6 +217,14 @@ void HzProcessor::setChain(const std::vector<int> &c)
     chainPos.store(0);
 }
 
+void HzProcessor::setSong(const Song &sg)
+{
+    const juce::SpinLock::ScopedLockType l(lock);
+    song = sg;
+    song.restart();
+    songRowNow.store(0);
+}
+
 int HzProcessor::patternSteps(const Pattern &p) const
 {
     /* the pattern's length: its longest track, in 1/16 steps (at least one bar) */
@@ -384,6 +392,11 @@ void HzProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuffe
         internalPpq = 0.0;
         patStartPpq = hostPlay ? hostPpq : 0.0;
         if (nextPat.load() >= 0) { switchTo(nextPat.exchange(-1)); }
+        else if (songMode.load()) {            /* SONG MODE: from the first row */
+            const juce::SpinLock::ScopedTryLockType lk(lock);
+            if (lk.isLocked() && !song.empty()) { song.restart(); songRowNow.store(0); if (song.first() != curPat.load()) switchTo(song.first()); }
+        }
+        nextDecidedAt = -1.0;
     }
     wasPlaying = play;
     if (hostPlay) { t.playing = true; t.ppq = hostPpq; internalPlay.store(false); }
@@ -400,11 +413,20 @@ void HzProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuffe
                 const double len = steps * 0.25;
                 const int mode = changeMode.load();
                 int want = nextPat.load();
-                if (want < 0 && chain.size() > 1 && t.ppq - patStartPpq + n * spb >= len) {
-                    const int cp = (chainPos.load() + 1) % (int)chain.size();
-                    chainPos.store(cp);
-                    want = chain[(size_t)cp];
-                    if (want != curPat.load()) nextPat.store(want);
+                /* near the end: the chain or the song picks the next pattern - once per pass (also when it is the same one) */
+                if (want < 0 && t.ppq - patStartPpq + n * spb >= len && nextDecidedAt != patStartPpq) {
+                    if (songMode.load() && !song.empty()) {
+                        nextDecidedAt = patStartPpq;
+                        want = song.advance();
+                        songRowNow.store(song.row);
+                        if (want != curPat.load()) nextPat.store(want); else want = -1;
+                    } else if (chain.size() > 1) {
+                        nextDecidedAt = patStartPpq;
+                        const int cp = (chainPos.load() + 1) % (int)chain.size();
+                        chainPos.store(cp);
+                        want = chain[(size_t)cp];
+                        if (want != curPat.load()) nextPat.store(want); else want = -1;
+                    }
                 }
                 if (want >= 0 && (mode >= 1 || t.ppq - patStartPpq >= len)) {
                     curPat.store(nextPat.exchange(-1));
@@ -631,6 +653,8 @@ juce::ValueTree HzProcessor::projectTree() const
         juce::StringArray ch;
         for (int c : chain) ch.add(juce::String(c));
         t.setProperty("chain", ch.joinIntoString(","), nullptr);
+        t.setProperty("song", juce::String(song.toString()), nullptr);
+        t.setProperty("songMode", songMode.load(), nullptr);
     }
     t.setProperty("scenes", blob(scene, sizeof scene), nullptr);
     t.setProperty("perf", blob(perf, sizeof perf), nullptr);
@@ -676,6 +700,8 @@ void HzProcessor::loadProject(const juce::ValueTree &t)
         chain.clear();
         for (auto &s : juce::StringArray::fromTokens(t.getProperty("chain").toString(), ",", ""))
             if (s.isNotEmpty()) chain.push_back(juce::jlimit(0, NPAT - 1, s.getIntValue()));
+        song = Song::parse(t.getProperty("song").toString().toStdString(), NPAT);
+        songMode.store((bool)t.getProperty("songMode", false));
     }
     if (!unblob(t.getProperty("scenes").toString(), scene, sizeof scene))
         for (auto &s : scene) for (auto &tr_ : s) for (float &x : tr_) x = NaNf;

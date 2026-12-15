@@ -48,7 +48,7 @@ public:
     enum PadMode { PM_PLAY, PM_MUTE, PM_CHRO, PM_SCENE, PM_PERF };
     Page page = P_SRC;
     PadMode padMode = PM_PLAY;
-    bool fxTrack = false, gridRec = false, funcLatch = false, trkLatch = false, rtrg = false, patMode = false, chainMode = false;
+    bool fxTrack = false, gridRec = false, funcLatch = false, trkLatch = false, rtrg = false, patMode = false, chainMode = false, songRec = false;
     int bank = 0, stepPage = 0, heldStep = -1;
     juce::uint32 lastStop = 0;
     bool stepRec = false;   /* STEP RECORDING: a pad puts a trig on the active step, which moves on */
@@ -57,6 +57,7 @@ public:
     void stepRecNext();
     int euclidPls = 4, euclidStp = 16, euclidRot = 0;
     std::vector<int> chainBuild;
+    std::vector<int> songPicks;           /* SONG: the patterns as they are picked (the same again: one more repeat) */
     int tapCount = 0;
     juce::uint32 tapLast = 0;
     double tapAvg = 0.0;

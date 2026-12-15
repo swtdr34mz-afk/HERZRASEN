@@ -1110,11 +1110,31 @@ void Panel::build()
     chainK->lit = [this] { return chainMode ? 1.0f : 0.0f; };
     chainK->onDown = [this](const juce::ModifierKeys &) {
         chainMode = !chainMode;
-        if (chainMode) { chainBuild.clear(); patMode = true; message("NEW CHAIN", "PICK PATTERNS IN TURN"); }
+        if (chainMode) { songRec = false; chainBuild.clear(); patMode = true; message("NEW CHAIN", "PICK PATTERNS IN TURN"); }
         else { proc.setChain(chainBuild); patMode = false; message("CHAIN SET", juce::String((int)chainBuild.size()) + " PATTERNS"); }
     };
     auto *song = key(1320.0f, 543.0f, 50.0f, 38.0f, "", 5);
-    song->onDown = [this](const juce::ModifierKeys &) { proc.setChain({}); message("CHAIN CLEARED", "SONG MODE: NEXT UPDATE"); };
+    /* SONG: a click switches SONG MODE on/off; FUNC+SONG (or with no song yet) records a new one: pick patterns in
+       turn, the same one again counts as one more repeat, SONG again saves it and plays it */
+    song->lit = [this] { return songRec ? (std::fmod(juce::Time::getMillisecondCounter() * 0.004, 1.0) < 0.5 ? 1.0f : 0.3f) : proc.songMode.load() ? 1.0f : 0.0f; };
+    song->onDown = [this](const juce::ModifierKeys &m) {
+        if (songRec) {
+            songRec = false; patMode = false;
+            const Song sg = Song::fromPicks(songPicks);
+            proc.setSong(sg);
+            proc.songMode.store(!sg.empty());
+            message(sg.empty() ? juce::String("SONG EMPTY") : juce::String("SONG SET"), juce::String((int)sg.rows.size()) + " ROWS");
+            return;
+        }
+        const bool func = funcLatch || m.isShiftDown();
+        if (func || proc.song.empty()) {
+            chainMode = false; songRec = true; songPicks.clear(); patMode = true;
+            message("NEW SONG", "PICK PATTERNS, SONG = DONE");
+            return;
+        }
+        proc.songMode.store(!proc.songMode.load());
+        message(proc.songMode.load() ? "SONG MODE ON" : "SONG MODE OFF", juce::String((int)proc.song.rows.size()) + " ROWS");
+    };
     /* REC / PLAY / STOP, FILL, PAGE */
     auto *rec = key(1190.0f, 655.0f, 62.0f, 50.0f, "", 1);
     rec->lit = [this] {
@@ -1507,6 +1527,13 @@ void Panel::stepClick(int i, const juce::ModifierKeys &m, bool longPress)
     if (patMode) {
         const int p = bank * 16 + i;
         if (chainMode) { chainBuild.push_back(p); message("CHAIN", juce::String((int)chainBuild.size()) + " PATTERNS"); return; }
+        if (songRec) {
+            songPicks.push_back(p);
+            const Song sg = Song::fromPicks(songPicks);
+            message("SONG ROW " + juce::String((int)sg.rows.size()), "PATTERN " + juce::String::charToString((juce::juce_wchar)('A' + bank))
+                    + juce::String(i + 1).paddedLeft('0', 2) + " x" + juce::String(sg.rows.back().reps));
+            return;
+        }
         proc.selectPattern(p);
         patMode = false;
         message("PATTERN " + juce::String::charToString((juce::juce_wchar)('A' + bank)) + juce::String(i + 1).paddedLeft('0', 2),
@@ -1943,7 +1970,7 @@ juce::Image Panel::makeBackground(float sc)
     const char *const BS[4] = {"Trig Mute", "Accent", "Swing", "Slide"};
     for (int i = 0; i < 4; ++i) sub(g, BS[i], L::BANK_X[i], L::BANK_Y1 + 35.0f, 86.0f);
     sub(g, "New Chain", 1232.0f, 580.0f);
-    sub(g, "Clear Chain", 1320.0f, 580.0f);
+    sub(g, "Song", 1320.0f, 580.0f);
     sub(g, "Copy", 1190.0f, 697.0f);
     sub(g, "Clear", 1275.0f, 697.0f);
     sub(g, "Paste", 1362.0f, 697.0f);
