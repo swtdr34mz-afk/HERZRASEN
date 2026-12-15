@@ -335,11 +335,20 @@ void Engine::runSlide(Voice &v, float sec)
 void Engine::hit(int track, float vel, int note, float lenSec)
 {
     if (track < 0 || track >= NTR) return;
+    curPos = 0;
     trigger(track, vel, note, lenSec, nullptr);
 }
 
 void Engine::trigger(int track, float vel, int note, float lenSec, const Step *s)
 {
+    if (midiMode[track] != MIDI_OFF) {
+        if (nMidiOut < MAXMIDIOUT && vel > 0.0f) {
+            const int nn = std::max(0, std::min(127, (int)midiNote[track] + note));
+            const int vv = std::max(1, std::min(127, (int)std::lround(std::min(1.0f, vel) * 127.0f)));
+            midiOut[nMidiOut++] = { curPos, (uint8_t)std::max(1, std::min(16, (int)midiCh[track])), (uint8_t)nn, (uint8_t)vv, std::max(0.01f, lenSec) };
+        }
+        if (midiMode[track] == MIDI_ONLY) { flash.fetch_or(1u << track); return; }   /* (no sound; the panel still flashes) */
+    }
     Voice &v = voice[voiceOf(track)];
     const bool syn = !s || s->synTrig, smpT = !s || s->smpTrig, envT_ = !s || s->envTrig, lfoT = !s || s->lfoTrig;
     /* the hit before fades out under the new one (a shared voice: the partner is cut off) */
@@ -752,6 +761,7 @@ void Engine::process(float *L, float *R, int n, const Transport &tr, float *cons
             for (int i = c0; i < c1; ++i) {
                 while (ei < evs.size() && evs[ei].pos <= i) {
                     const Ev &e = evs[ei++];
+                    curPos = off + i;
                     fire(e.track, e.step, e.k, e.curve, e.retrig);
                     Voice &v = voice[voiceOf(e.track)];
                     if (v.active) voiceBlock(v);
