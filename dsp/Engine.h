@@ -205,6 +205,17 @@ public:
     void process(float *L, float *R, int n, const Transport &t, float *const *vout = nullptr);
     /* a hit from a pad or MIDI, now: vel 0..1, note in semitones */
     void hit(int track, float vel, int note = 0, float lenSec = 0.2f);
+
+    /* MIDI TRACKS: a track can play a MIDI note out instead of (MIDI) or as well as (BOTH) its own sound. The notes of
+       one process() call land in midiOut (pos: the sample in that call); the caller reads them and sets nMidiOut = 0. */
+    enum { MIDI_OFF, MIDI_ONLY, MIDI_BOTH };
+    uint8_t midiMode[NTR] = {};
+    uint8_t midiCh[NTR] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 };
+    uint8_t midiNote[NTR] = { 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60 };
+    struct MidiOut { int pos; uint8_t ch, note, vel; float lenSec; };
+    static constexpr int MAXMIDIOUT = 256;
+    MidiOut midiOut[MAXMIDIOUT];
+    int nMidiOut = 0;
     Pattern pat;
     std::atomic<bool> fill{false};          /* FILL mode */
     std::atomic<uint32_t> muteMask{0};      /* a bit per track */
@@ -267,6 +278,7 @@ private:
     void fire(int track, int step, long k, float curve, bool retrig);
     /* the voices */
     void trigger(int track, float vel, int note, float lenSec, const Step *s);
+    int curPos = 0;                 /* the sample in this process() call where events fire now (MIDI out) */
     float tp(int track, int p) const { return param[(size_t)pidx(track, p)]; }
     float gp(int g) const { return param[(size_t)gidx(g)]; }
     float eff(const Voice &v, int p) const;  /* lock or knob, plus the LFO */

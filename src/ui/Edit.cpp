@@ -2,6 +2,7 @@
  * Copyright (C) 2026 swtdr34mz (HERZRASEN) */
 #include "Edit.h"
 #include "Panel.h"
+#include "Studio.h"
 
 using namespace hz;
 
@@ -377,6 +378,15 @@ void Edit::mouseDown(const juce::MouseEvent &e)
     case H_TRACK:
         proc.selTrack.store(drag.a);
         lockS = -1;
+        if (e.mods.isPopupMenu()) {   /* right click: the track's MIDI out */
+            juce::PopupMenu m;
+            m.addSectionHeader(TR_SHORT[drag.a]);
+            addMidiMenu(m, proc, drag.a);
+            m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this),
+                [self = juce::Component::SafePointer<Edit>(this), tr = drag.a](int r) {
+                    if (self != nullptr) { midiMenuResult(self->proc, tr, r); self->repaint(); }
+                });
+        }
         break;
     case H_PAGE: page = drag.a; break;
     case H_MACH: machineMenu(); break;

@@ -27,7 +27,7 @@ public:
     bool hasEditor() const override { return true; }
     const juce::String getName() const override { return "HERZRASEN"; }
     bool acceptsMidi() const override { return true; }
-    bool producesMidi() const override { return false; }
+    bool producesMidi() const override { return true; }   /* (MIDI tracks) */
     bool isMidiEffect() const override { return false; }
     /* VST3: an endless tail (hosts that put quiet tracks to sleep keep the sequencer running); others the real 4 s */
     double getTailLengthSeconds() const override
@@ -100,6 +100,10 @@ public:
     static juce::File resampleFolder();
     int resampledLength() const { return resPos; }
     float resampledPeak() const { float p = 0.0f; for (int i = 0; i < resPos; ++i) p = std::max(p, std::fabs(resBuf[(size_t)i])); return p; }
+    /* MIDI TRACKS (per track: OFF / MIDI only / MIDI + sound, channel, root note); the panel writes, the engine
+       copies them each block */
+    std::array<std::atomic<int>, hz::NTR> midiMode{}, midiCh{}, midiNote{};
+    void resetMidiTracks();
 
     /* ---- the kit: as it was loaded or saved (RELOAD brings it back), CONTROL ALL */
     void storeKit();
@@ -180,6 +184,11 @@ private:
     std::vector<float> prevBlock;              /* the block before (mono): a pass that began in it */
     double resLastInPat = -1.0;
     void timerCallback() override;             /* finishes a resampling (file, slot, track) */       /* the pattern start for which the chain/song already chose the next one */
+    struct NoteOff { int left; juce::uint8 ch, note; };
+    std::array<NoteOff, 512> offs{};   /* MIDI tracks: notes still to end (samples left) */
+    int nOffs = 0;
+    std::array<hz::Engine::MidiOut, hz::Engine::MAXMIDIOUT> notesNow{};   /* this block's notes (pos in the block) */
+    int nNotesNow = 0;       /* the pattern start for which the chain/song already chose the next one */
     bool wasPlaying = false;
     struct PadHit { int track; float vel; int note; };
     juce::AbstractFifo hitFifo{64};

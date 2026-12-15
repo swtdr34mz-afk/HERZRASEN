@@ -47,6 +47,7 @@ HzProcessor::HzProcessor()
     : AudioProcessor(buses()), apvts(*this, nullptr, "HERZRASEN", createLayout()), engine(std::make_unique<Engine>())
 {
     for (auto &e : encParam) e.store(-1);
+    resetMidiTracks();
     params.resize((size_t)numParams());
     for (int p = 0; p < numParams(); ++p)
         params[(size_t)p] = apvts.getParameter(hz::params()[(size_t)p].id);
@@ -215,6 +216,11 @@ void HzProcessor::setChain(const std::vector<int> &c)
     const juce::SpinLock::ScopedLockType l(lock);
     chain = c;
     chainPos.store(0);
+}
+
+void HzProcessor::resetMidiTracks()
+{
+    for (int i = 0; i < NTR; ++i) { midiMode[(size_t)i].store(0); midiCh[(size_t)i].store(i + 1); midiNote[(size_t)i].store(60); }
 }
 
 void HzProcessor::setSong(const Song &sg)
@@ -534,7 +540,18 @@ void HzProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuffe
         float *o[2 * NVOICE];
         for (int i = 0; i < 2 * NVOICE; ++i) o[i] = outs[i] != nullptr ? outs[i] + from : nullptr;
         e.process(L + from, R + from, to - from, s, anyOut ? o : nullptr);
+        for (int k = 0; k < e.nMidiOut && nNotesNow < (int)notesNow.size(); ++k) {
+            notesNow[(size_t)nNotesNow] = e.midiOut[k];
+            notesNow[(size_t)nNotesNow++].pos += from;
+        }
+        e.nMidiOut = 0;
     };
+    for (int i = 0; i < NTR; ++i) {
+        e.midiMode[i] = (uint8_t)midiMode[(size_t)i].load();
+        e.midiCh[i] = (uint8_t)juce::jlimit(1, 16, midiCh[(size_t)i].load());
+        e.midiNote[i] = (uint8_t)juce::jlimit(0, 127, midiNote[(size_t)i].load());
+    }
+    nNotesNow = 0;
     for (const auto meta : midi) {
         const int pos = juce::jlimit(0, n, meta.samplePosition);
         if (pos > at) { seg(at, pos); at = pos; }
@@ -565,6 +582,22 @@ void HzProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuffe
             for (int i = from; i < n && resPos < resLen; ++i) resBuf[(size_t)resPos++] = 0.5f * (L[i] + R[i]);
             if (resPos >= resLen || !play) resampleState.store(3);
         }
+    }
+    /* MIDI TRACKS: the notes out, each ended after its trig's length (all at once when playback stops) */
+    for (int k = 0; k < nNotesNow; ++k) {
+        const auto &no = notesNow[(size_t)k];
+        const int pos = juce::jlimit(0, n - 1, no.pos);
+        midi.addEvent(juce::MidiMessage::noteOn(no.ch, no.note, (juce::uint8)no.vel), pos);
+        const int len = juce::jmax(1, (int)(no.lenSec * getSampleRate()));
+        if (nOffs < (int)offs.size()) offs[(size_t)nOffs++] = NoteOff{ pos + len, (juce::uint8)no.ch, (juce::uint8)no.note };
+        else midi.addEvent(juce::MidiMessage::noteOff(no.ch, no.note), pos);
+    }
+    for (int k = 0; k < nOffs;) {
+        auto &o = offs[(size_t)k];
+        if (o.left < n || !play) {
+            midi.addEvent(juce::MidiMessage::noteOff(o.ch, o.note), juce::jlimit(0, n - 1, play ? o.left : 0));
+            offs[(size_t)k] = offs[(size_t)--nOffs];
+        } else { o.left -= n; ++k; }
     }
     for (int i = 0; i < 2 * NVOICE; ++i)
         if (hostOut[i] != nullptr && hostOut[i] != L && hostOut[i] != R)
@@ -728,6 +761,9 @@ juce::ValueTree HzProcessor::projectTree() const
         t.setProperty("chain", ch.joinIntoString(","), nullptr);
         t.setProperty("song", juce::String(song.toString()), nullptr);
         t.setProperty("songMode", songMode.load(), nullptr);
+        juce::StringArray mt;
+        for (int i = 0; i < NTR; ++i) mt.add(juce::String(midiMode[(size_t)i].load()) + ":" + juce::String(midiCh[(size_t)i].load()) + ":" + juce::String(midiNote[(size_t)i].load()));
+        t.setProperty("midiTracks", mt.joinIntoString(","), nullptr);
     }
     t.setProperty("scenes", blob(scene, sizeof scene), nullptr);
     t.setProperty("perf", blob(perf, sizeof perf), nullptr);
@@ -775,6 +811,15 @@ void HzProcessor::loadProject(const juce::ValueTree &t)
             if (s.isNotEmpty()) chain.push_back(juce::jlimit(0, NPAT - 1, s.getIntValue()));
         song = Song::parse(t.getProperty("song").toString().toStdString(), NPAT);
         songMode.store((bool)t.getProperty("songMode", false));
+        resetMidiTracks();
+        auto mt = juce::StringArray::fromTokens(t.getProperty("midiTracks").toString(), ",", "");
+        for (int i = 0; i < NTR && i < mt.size(); ++i) {
+            auto f = juce::StringArray::fromTokens(mt[i], ":", "");
+            if (f.size() < 3) continue;
+            midiMode[(size_t)i].store(juce::jlimit(0, 2, f[0].getIntValue()));
+            midiCh[(size_t)i].store(juce::jlimit(1, 16, f[1].getIntValue()));
+            midiNote[(size_t)i].store(juce::jlimit(0, 127, f[2].getIntValue()));
+        }
     }
     if (!unblob(t.getProperty("scenes").toString(), scene, sizeof scene))
         for (auto &s : scene) for (auto &tr_ : s) for (float &x : tr_) x = NaNf;

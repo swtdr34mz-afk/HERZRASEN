@@ -14,6 +14,10 @@
 
 namespace hzui
 {
+/* MIDI TRACKS: the track's MIDI-out menu (SEQ and SOUND share it; ids 1000+) */
+void addMidiMenu(juce::PopupMenu &m, HzProcessor &proc, int t);
+bool midiMenuResult(HzProcessor &proc, int t, int r);
+
 class Studio : public juce::Component, public juce::FileDragAndDropTarget, private juce::Timer
 {
 public:

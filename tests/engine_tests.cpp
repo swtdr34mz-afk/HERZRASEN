@@ -159,6 +159,36 @@ int main()
         const Out o = run(*e, SR, 1.99f, tr);
         CHECK(onsets(o, SR) == 4, "four trigs, %d hits", onsets(o, SR));
     }
+    /* MIDI TRACKS: MIDI only - four notes out on its channel and note, no sound; BOTH - notes and sound */
+    {
+        auto e = fresh(SR);
+        shortKit(*e);
+        for (int s : {0, 4, 8, 12}) e->pat.t[T_BD].s[s].type = TRIG_NOTE;
+        e->midiMode[T_BD] = Engine::MIDI_ONLY; e->midiCh[T_BD] = 3; e->midiNote[T_BD] = 48;
+        Out o; o.l.assign((size_t)(SR * 1.99f), 0.0f); o.r = o.l;
+        int notes = 0, okNote = 0, okPos = 0; float peak = 0.0f;
+        Transport t2 = tr;
+        for (int i = 0; i < (int)o.l.size(); i += 256) {
+            const int m = std::min(256, (int)o.l.size() - i);
+            e->process(o.l.data() + i, o.r.data() + i, m, t2);
+            t2.ppq += m * t2.bpm / 60.0 / SR;
+            for (int k = 0; k < e->nMidiOut; ++k) {
+                ++notes;
+                okNote += e->midiOut[k].ch == 3 && e->midiOut[k].note == 48 && e->midiOut[k].vel > 0;
+                okPos += e->midiOut[k].pos >= 0 && e->midiOut[k].pos < m;
+            }
+            e->nMidiOut = 0;
+            for (int j = i; j < i + m; ++j) peak = std::max(peak, std::fabs(o.l[(size_t)j]));
+        }
+        CHECK(notes == 4 && okNote == 4 && okPos == 4, "MIDI track: %d notes (%d right, %d in the block)", notes, okNote, okPos);
+        CHECK(peak < 1.0e-4f, "MIDI only: no sound (%.5f)", peak);
+        auto b = fresh(SR);
+        shortKit(*b);
+        for (int s : {0, 4, 8, 12}) b->pat.t[T_BD].s[s].type = TRIG_NOTE;
+        b->midiMode[T_BD] = Engine::MIDI_BOTH;
+        const Out ob = run(*b, SR, 1.99f, tr);
+        CHECK(b->nMidiOut == 4 && onsets(ob, SR) == 4, "MIDI + sound: %d notes, %d hits", b->nMidiOut, onsets(ob, SR));
+    }
     /* the track's length: 3 steps, one trig - in 16 steps it plays 6 times (0, 3, 6, 9, 12, 15) */
     {
         auto e = fresh(SR);
