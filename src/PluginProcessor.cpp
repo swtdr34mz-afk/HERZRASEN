@@ -327,6 +327,10 @@ bool HzProcessor::isBusesLayoutSupported(const BusesLayout &layouts) const
 void HzProcessor::prepareToPlay(double sampleRate, int)
 {
     engine->prepare((float)sampleRate);
+    resBuf.assign((size_t)(sampleRate * 60.0), 0.0f);
+    prevBlock.assign(16384, 0.0f);
+    prevN = 0;
+    resampleState.store(0);
     patVersionEngine = 0;
     poolVersionEngine = 0;
     internalPpq = 0.0;
@@ -538,6 +542,30 @@ void HzProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuffe
     }
     seg(at, n);
     midi.clear();
+    /* RESAMPLING: armed, it waits for the pattern's next pass, then takes one pass of the main out (mono). The clock
+       sees a new pass one block late, so the last block is kept and its tail (since the pass began) goes in first. */
+    if (const int rs = resampleState.load(); rs == 1 || rs == 2) {
+        const double inPat = t.ppq - patStartPpq;
+        int from = 0;
+        if (rs == 1) {
+            from = -1;
+            if (play && resLastInPat >= 0.0 && inPat < resLastInPat) {
+                const int k = juce::jlimit(0, prevN, (int)std::lround(inPat / spb));
+                resLen = juce::jmin((int)resBuf.size(), (int)std::lround(patSteps.load() * 0.25 / spb));
+                resPos = 0;
+                for (int i = prevN - k; i < prevN && resPos < resLen; ++i) resBuf[(size_t)resPos++] = prevBlock[(size_t)i];
+                resampleState.store(2);
+                from = 0;
+            }
+            resLastInPat = play ? inPat : -1.0;
+            prevN = juce::jmin(n, (int)prevBlock.size());
+            for (int i = 0; i < prevN; ++i) prevBlock[(size_t)i] = 0.5f * (L[n - prevN + i] + R[n - prevN + i]);
+        }
+        if (from >= 0 && resampleState.load() == 2) {
+            for (int i = from; i < n && resPos < resLen; ++i) resBuf[(size_t)resPos++] = 0.5f * (L[i] + R[i]);
+            if (resPos >= resLen || !play) resampleState.store(3);
+        }
+    }
     for (int i = 0; i < 2 * NVOICE; ++i)
         if (hostOut[i] != nullptr && hostOut[i] != L && hostOut[i] != R)
             std::memcpy(hostOut[i], outs[i], sizeof(float) * (size_t)n);
@@ -585,6 +613,51 @@ int HzProcessor::loadSample(const juce::File &f, int slot)
     samplePath[slot] = f.getFullPathName();
     engine->slot[slot].store(sd.get(), std::memory_order_release);
     return slot;
+}
+
+juce::File HzProcessor::resampleFolder()
+{
+    return juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("HERZRASEN").getChildFile("Resampled");
+}
+
+bool HzProcessor::armResample(int track)
+{
+    if (!playing() || resBuf.empty()) return false;
+    resampleTrack.store(juce::jlimit(0, NTR - 1, track));
+    resLastInPat = -1.0;
+    prevN = 0;
+    resampleState.store(1);
+    startTimer(100);
+    return true;
+}
+
+void HzProcessor::timerCallback()
+{
+    if (resampleState.load() != 3) { if (resampleState.load() == 0) stopTimer(); return; }
+    stopTimer();
+    const int len = resPos;
+    resampleState.store(0);
+    if (len < 64) return;
+    auto dir = resampleFolder();
+    dir.createDirectory();
+    auto f = dir.getNonexistentChildFile("RESAMPLE-" + juce::Time::getCurrentTime().formatted("%Y%m%d-%H%M%S"), ".wav", false);
+    juce::AudioBuffer<float> b(1, len);
+    b.copyFrom(0, 0, resBuf.data(), len);
+    {
+        std::unique_ptr<juce::OutputStream> os(f.createOutputStream().release());
+        juce::WavAudioFormat wav;
+        if (os == nullptr) return;
+        std::unique_ptr<juce::AudioFormatWriter> w(wav.createWriterFor(os.get(), getSampleRate(), 1, 24, {}, 0));
+        if (w == nullptr) return;
+        os.release();
+        w->writeFromAudioSampleBuffer(b, 0, len);
+    }
+    const int t = resampleTrack.load();
+    const int slotI = loadSample(f);
+    if (slotI < 0) return;
+    setValue(hz::pidx(t, hz::TP_S_SMP), hz::choiceValue(slotI, hz::NSLOT));
+    setValue(hz::pidx(t, hz::TP_S_LEV), juce::jmax(value(hz::pidx(t, hz::TP_S_LEV)), 0.8f));
+    lastResample = f.getFileNameWithoutExtension();
 }
 
 juce::String HzProcessor::slotName(int slot) const

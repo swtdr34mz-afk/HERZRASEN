@@ -23,6 +23,18 @@ int main(int argc, char **argv)
     juce::AudioBuffer<float> buf(2 * (1 + hz::NVOICE), 512);
     juce::MidiBuffer midi;
     for (int i = 0; i < 120; ++i) proc.processBlock(buf, midi);
+    /* RESAMPLING: armed while it plays, it takes exactly one pass of the pattern, with sound in it */
+    {
+        const bool armed = proc.armResample(0);
+        int blocks = 0;
+        while (proc.resampleState.load() != 3 && blocks < 4000) { proc.processBlock(buf, midi); ++blocks; }
+        const double bpm = proc.bpmNow.load();
+        const int want = (int)std::lround(proc.patSteps.load() * 0.25 * 60.0 / bpm * 48000.0);
+        const bool ok = armed && proc.resampleState.load() == 3 && std::abs(proc.resampledLength() - want) <= 2 && proc.resampledPeak() > 0.01f;
+        std::printf("resampling: %s (%d of %d samples, peak %.3f)\n", ok ? "passed" : "FAILED", proc.resampledLength(), want, proc.resampledPeak());
+        fails += ok ? 0 : 1;
+        proc.resampleState.store(0);
+    }
     /* the state: out and back in, the same */
     {
         juce::MemoryBlock mb;

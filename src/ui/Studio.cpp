@@ -679,12 +679,15 @@ void Studio::trackMenu(int t)
     m.addItem(3, "Paste the track", clipOk);
     m.addItem(4, "Mutate a little");
     m.addItem(5, "Mutate a lot");
+    m.addItem(6, proc.resampleState.load() != 0 ? juce::String("Resampling...") : juce::String("Resample: the next pass of the pattern into this track"),
+              proc.playing() && proc.resampleState.load() == 0);
     m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this), [this, t](int r) {
         if (r >= 100) { const int sp2 = r - 100; proc.editCurrent([&](Pattern &p) { p.t[t].speed = (uint8_t)sp2; }, juce::String(TR_SHORT[t]) + " SPEED"); }
         else if (r == 1) proc.editCurrent([&](Pattern &p) { p.t[t] = TrackSeq(); }, juce::String(TR_SHORT[t]) + " CLEARED");
         else if (r == 2) { clip = proc.current(); clipOk = true; clipTrack = t; }
         else if (r == 3 && clipOk) { const TrackSeq ts = clip.t[clipTrack]; proc.editCurrent([&](Pattern &p) { p.t[t] = ts; }, juce::String(TR_SHORT[t]) + " PASTED"); }
         else if (r == 4 || r == 5) proc.mutateTrack(t, r == 5 ? 1.0f : 0.5f);
+        else if (r == 6) proc.armResample(t);
         repaint();
     });
 }
