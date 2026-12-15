@@ -666,6 +666,31 @@ bool Studio::keyPressed(const juce::KeyPress &k)
 }
 
 /* ------------------------------------------------------------------------------------------- menus */
+/* MIDI TRACKS: the track's MIDI out (the same menu in SEQ and SOUND); ids 1000+ */
+void addMidiMenu(juce::PopupMenu &m, HzProcessor &proc, int t)
+{
+    const int mode = proc.midiMode[(size_t)t].load(), ch = proc.midiCh[(size_t)t].load(), nt = proc.midiNote[(size_t)t].load();
+    juce::PopupMenu mm, chm, nm;
+    mm.addItem(1000, "Off: its own sound", true, mode == 0);
+    mm.addItem(1001, "MIDI only: plays an external synth", true, mode == 1);
+    mm.addItem(1002, "MIDI + its own sound", true, mode == 2);
+    mm.addSeparator();
+    for (int c = 1; c <= 16; ++c) chm.addItem(1100 + c, "Channel " + juce::String(c), true, c == ch);
+    mm.addSubMenu("Channel " + juce::String(ch), chm, mode != 0);
+    for (int n = 24; n <= 96; ++n) nm.addItem(1200 + n, juce::MidiMessage::getMidiNoteName(n, true, true, 3), true, n == nt);
+    mm.addSubMenu("Root note " + juce::MidiMessage::getMidiNoteName(nt, true, true, 3), nm, mode != 0);
+    m.addSeparator();
+    m.addSubMenu(mode == 0 ? juce::String("MIDI out: off") : "MIDI out: ch " + juce::String(ch), mm);
+}
+bool midiMenuResult(HzProcessor &proc, int t, int r)
+{
+    if (r >= 1000 && r <= 1002) proc.midiMode[(size_t)t].store(r - 1000);
+    else if (r > 1100 && r <= 1116) proc.midiCh[(size_t)t].store(r - 1100);
+    else if (r >= 1200 && r <= 1327) proc.midiNote[(size_t)t].store(r - 1200);
+    else return false;
+    return true;
+}
+
 void Studio::trackMenu(int t)
 {
     juce::PopupMenu m, sp;
@@ -679,7 +704,9 @@ void Studio::trackMenu(int t)
     m.addItem(3, "Paste the track", clipOk);
     m.addItem(4, "Mutate a little");
     m.addItem(5, "Mutate a lot");
+    addMidiMenu(m, proc, t);
     m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this), [this, t](int r) {
+        if (midiMenuResult(proc, t, r)) { repaint(); return; }
         if (r >= 100) { const int sp2 = r - 100; proc.editCurrent([&](Pattern &p) { p.t[t].speed = (uint8_t)sp2; }, juce::String(TR_SHORT[t]) + " SPEED"); }
         else if (r == 1) proc.editCurrent([&](Pattern &p) { p.t[t] = TrackSeq(); }, juce::String(TR_SHORT[t]) + " CLEARED");
         else if (r == 2) { clip = proc.current(); clipOk = true; clipTrack = t; }

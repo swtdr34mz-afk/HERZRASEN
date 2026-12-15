@@ -5,6 +5,7 @@
 ## 1.0.12
 - New: SONG MODE. The list key records a song (patterns in turn, the same one again plays it once more) and plays it from the top on PLAY. FUNC + list key: a new song. Saved with the project.
 - Fix: a chain with the same pattern twice in a row no longer skips or stops.
+- New: MIDI TRACKS. Right click a track (SEQ or SOUND): MIDI out on its own channel and root note, instead of or together with its sound - drive an external synth or another plugin from the sequencer.
 
 ## 1.0.11
 - Fix: the SAVE PRESET window closes after SAVE or Cancel
