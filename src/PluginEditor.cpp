@@ -231,7 +231,7 @@ HzEditor::HzEditor(HzProcessor &p) : AudioProcessorEditor(p), proc(p), panel(p)
     setSize((int)std::lround(W * s), (int)std::lround(H * s));
     help.withManual(kManual, juce::String::fromUTF8("HERZRASEN"));
     addAndMakeVisible(help);
-    help.place(0.88f, 0.023f, 0.016f);
+    help.place(0.8745f, 0.023f, 0.014f);
     tips.setFinder([this](juce::Component &c, juce::Point<int> pt) -> swtd::Found {
         juce::ignoreUnused(c, pt);
         swtd::Found f;
@@ -249,7 +249,7 @@ HzEditor::~HzEditor()
 
 void HzEditor::resized()
 {
-    help.place(0.88f, 0.023f, 0.016f);
+    help.place(0.8745f, 0.023f, 0.014f);
     float s = (float)getWidth() / (float)hzui::Panel::W;
     int barH = (int)std::lround(hzui::Bar::H * s);
     bar.setTransform(juce::AffineTransform::scale(s));
