@@ -11,6 +11,7 @@
 #include <atomic>
 #include <limits>
 #include "Engine.h"
+#include "../dsp/Song.h"
 
 class HzProcessor : public juce::AudioProcessor
 {
@@ -85,6 +86,11 @@ public:
     std::vector<int> chain;            /* the chain: patterns in turn (the message thread sets it under lock) */
     std::atomic<int> chainPos{0};
     void setChain(const std::vector<int> &c);
+    /* SONG MODE: rows of (pattern, repeats); on, it plays them in turn from the top when playback starts */
+    Song song;                         /* (the message thread changes it under lock) */
+    std::atomic<bool> songMode{false};
+    std::atomic<int> songRowNow{0};    /* for the display */
+    void setSong(const Song &s);
 
     /* ---- the kit: as it was loaded or saved (RELOAD brings it back), CONTROL ALL */
     void storeKit();
@@ -159,6 +165,7 @@ private:
     int poolVersionEngine = 0;
     std::vector<float> kit;
     double internalPpq = 0.0, patStartPpq = 0.0;
+    double nextDecidedAt = -1.0;       /* the pattern start for which the chain/song already chose the next one */
     bool wasPlaying = false;
     struct PadHit { int track; float vel; int note; };
     juce::AbstractFifo hitFifo{64};
