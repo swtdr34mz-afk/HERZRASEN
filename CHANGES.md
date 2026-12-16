@@ -2,6 +2,8 @@
 
 ## Unreleased
 - New: edit the song (FUNC + MACRO): repeats, move, insert, replace or delete a row, add the pattern at the end. In SONG MODE the display shows the row (S03/07).
+
+## 1.0.16
 - New: multi map (PRESET menu). MIDI channel 1-12 plays track 1-12 chromatically over the whole keyboard, C3 at its own pitch.
 
 ## 1.0.15
