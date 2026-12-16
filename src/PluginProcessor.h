@@ -13,6 +13,14 @@
 #include "Engine.h"
 #include "../dsp/Song.h"
 
+/* live recording: the conditions a recorded trig may get (the PATTERN menu) */
+struct RecCond { uint8_t c, a, b; const char *name; };
+constexpr int NREC_COND = 9;
+inline constexpr RecCond REC_CONDS[NREC_COND] = {
+    { hz::C_NONE, 0, 0, "None" }, { hz::C_PCT, 10, 0, "50 %" }, { hz::C_PCT, 6, 0, "19 %" },
+    { hz::C_AB, 1, 2, "1:2" }, { hz::C_AB, 2, 2, "2:2" }, { hz::C_AB, 4, 4, "4:4" },
+    { hz::C_NFILL, 0, 0, "!FILL" }, { hz::C_1ST, 0, 0, "1ST" }, { hz::C_NEI, 0, 0, "NEI" } };
+
 class HzProcessor : public juce::AudioProcessor, private juce::Timer
 {
 public:
@@ -146,7 +154,8 @@ public:
     std::atomic<uint32_t> sceneMute[NSCENE];        /* the tracks a scene mutes while it is on (bit 31: it has its own) */              /* MULTI MAP: MIDI channel 1-12 plays track 1-12, chromatic */
     std::atomic<bool> dawMode{false};               /* DAW: the sequencer quiet, MIDI notes play the tracks */
     std::atomic<int> uiView{0};                     /* the open view: 0 PANEL, 1 SEQ, 2 SOUND (kept with the song) */
-    std::atomic<bool> liveRec{false};               /* REC + PLAY: pads played go into the pattern */
+    std::atomic<bool> liveRec{false};
+    std::atomic<int> recCond{0};                    /* live recording: the condition the new trigs get (index into REC_CONDS) */               /* REC + PLAY: pads played go into the pattern */
     std::atomic<bool> fillHeld{false};
     std::atomic<uint32_t> mutes{0};
 

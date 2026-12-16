@@ -547,6 +547,9 @@ void HzProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuffe
                     s.type = TRIG_NOTE;
                     s.vel = (uint8_t)juce::jlimit(1, 127, (int)(h.vel * 127.0f));
                     s.micro = (int8_t)micro;
+                    /* the trig's condition: FILL while FILL is on (as the hardware does), else the one chosen */
+                    const auto rc = e.fill.load() ? RecCond{ hz::C_FILL, 0, 0, "" } : REC_CONDS[(size_t)juce::jlimit(0, NREC_COND - 1, recCond.load())];
+                    s.cond = rc.c; s.condA = rc.a; s.condB = rc.b;
                     ++patVersion;
                 }
             }
@@ -878,6 +881,7 @@ juce::ValueTree HzProcessor::projectTree() const
         for (int i = 0; i < NSCENE; ++i) sm.add(juce::String((int)sceneMute[i].load()));
         t.setProperty("sceneMutes", sm.joinIntoString(","), nullptr);
     }
+    t.setProperty("recCond", recCond.load(), nullptr);
     t.setProperty("ownTempo", ownTempo.load(), nullptr);
     if (auto *sep = apvts.getParameter("sep_outs")) t.setProperty("sep", sep->getValue(), nullptr);
     return t;
@@ -942,6 +946,7 @@ void HzProcessor::loadProject(const juce::ValueTree &t)
         auto sm = juce::StringArray::fromTokens(t.getProperty("sceneMutes").toString(), ",", "");
         for (int i = 0; i < NSCENE; ++i) sceneMute[i].store(i < sm.size() ? (uint32_t)sm[i].getIntValue() : 0u);
     }
+    recCond.store(juce::jlimit(0, NREC_COND - 1, (int)t.getProperty("recCond", 0)));
     ownTempo.store((bool)t.getProperty("ownTempo", false));
     if (auto *sep = apvts.getParameter("sep_outs")) sep->setValueNotifyingHost((float)(double)t.getProperty("sep", 0.0));
     ++patVersion;

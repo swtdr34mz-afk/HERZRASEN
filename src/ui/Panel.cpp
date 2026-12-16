@@ -1598,6 +1598,11 @@ void Panel::modeMenu(int i)
         for (int k = 0; k < 4; ++k) cm.addItem(500 + k, CM[k], true, proc.changeMode.load() == k);
         m.addSubMenu("Length", ln);
         m.addSubMenu("Pattern change", cm);
+        juce::PopupMenu rc;
+        for (int k = 0; k < NREC_COND; ++k) rc.addItem(600 + k, REC_CONDS[k].name, true, proc.recCond.load() == k);
+        rc.addSeparator();
+        rc.addItem(-1, "(with FILL on: FILL)", false);
+        m.addSubMenu(juce::String("Live recording: condition ") + REC_CONDS[juce::jlimit(0, NREC_COND - 1, proc.recCond.load())].name, rc);
         m.addItem(4, "Clear the pattern");
     } else {
         songMenu();
@@ -1625,6 +1630,7 @@ void Panel::modeMenu(int i)
         else if (r == 3) proc.editCurrent([&](Pattern &p) { p.t[t] = TrackSeq(); }, "TRACK CLEARED");
         else if (r >= 400 && r <= 464) { const int v = r - 400; proc.editCurrent([&](Pattern &p) { for (auto &ts : p.t) ts.length = (uint8_t)v; }, "PATTERN LENGTH"); }
         else if (r >= 500 && r < 504) proc.changeMode.store(r - 500);
+        else if (r >= 600 && r < 600 + NREC_COND) { proc.recCond.store(r - 600); message("REC CONDITION", REC_CONDS[r - 600].name); }
         else if (r == 4) proc.editCurrent([&](Pattern &p) { p.clear(); }, "PATTERN CLEARED");
     });
 }

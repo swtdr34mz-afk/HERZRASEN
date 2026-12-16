@@ -59,6 +59,7 @@ static const swtd::ManLine kManual[] = {
     { 'R', "SCENE MUTES", "In SCENE mode right click a scene pad: the tracks it mutes while it is on. Take the mutes as they are now, or tick tracks one by one." },
     { 'R', "ACCENT AS GHOST NOTES", "PRESET menu: accent trigs play softer and shorter instead of harder - ghost notes with one key. ACC in SETUP sets how much." },
     { 'R', "LFO RANDOM GLIDE", "PRESET menu: the LFOs' RND wave glides from value to value instead of jumping. Wobbly, not stepped." },
+    { 'R', "LIVE REC: CONDITIONS", "FUNC + SCENE, Live recording: condition. Pads played while it records get that condition (50 %, 1:2, !FILL, 1ST ...). With FILL held they get FILL: play the fill once, it only comes back in fills." },
     { 'R', "MULTI MAP", "PRESET menu, Multi map: MIDI channel 1-12 plays track 1-12 over the whole keyboard, C3 at the track's own pitch. Play the bass tom as a bassline from a keyboard, the snare as a melody. Channels 13-16 keep the normal drum map." },
     { 'R', "SAMPLE CHAINS", "Drop several sound files at once on a pad: they become one sample, each in a slice of its own (Documents/HERZRASEN/Chains), SLC is set to fit. Lock SLI per step to play a different sound on every step from one track." },
     { 'R', "SLICES: TRANSIENT", "Right click a track (SEQ or SOUND), Slices: Transient. The slices then sit on the hits in the sample instead of an equal grid - a drum loop falls apart into its kick, snare and hats. SLC sets how many of them at most, SLI picks one." },
