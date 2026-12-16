@@ -1,6 +1,8 @@
 # Changes
 
 ## Unreleased
+
+## 1.0.14
 - New: MIDI TRACKS. Right click a track (SEQ or SOUND): MIDI out on its own channel and root note, instead of or together with its sound - drive an external synth or another plugin from the sequencer.
 - New: RESAMPLING. While it plays, right click a track in SEQ and pick Resample: the next pass of the pattern becomes a WAV (Documents/HERZRASEN/Resampled) and that track's sample.
 
