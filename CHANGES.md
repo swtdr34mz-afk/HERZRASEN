@@ -1,6 +1,7 @@
 # Changes
 
 ## Unreleased
+- Look: the Ko-fi cup has a rim now. <!-- no-announce -->
 
 ## 1.0.19
 - New: PAGE LOOP. Hold PAGE: the page shown loops on its own (its LED blinks); hold again: off.
