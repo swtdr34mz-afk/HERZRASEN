@@ -1,6 +1,8 @@
 # Changes
 
 ## Unreleased
+
+## 1.0.18
 - New: live recording with trig conditions (FUNC + SCENE, Live recording: condition). With FILL held, recorded trigs get FILL.
 
 ## 1.0.17
