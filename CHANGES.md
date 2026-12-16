@@ -1,6 +1,8 @@
 # Changes
 
 ## Unreleased
+
+## 1.0.21
 - New: sampling from the input. Switch on the side-chain input in the DAW (or pick the input in the standalone app), right click a track in SEQ, Sample the input: 4-64 steps from the pattern's next start become the track's sample.
 - Fix: resampling only worked in the first pass after pressing PLAY; it now catches any pass.
 - New: stereo samples play in stereo (the width beside the voice, with its envelope).
