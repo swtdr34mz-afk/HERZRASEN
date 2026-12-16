@@ -1,6 +1,8 @@
 # Changes
 
 ## Unreleased
+
+## 1.0.19
 - New: PAGE LOOP. Hold PAGE: the page shown loops on its own (its LED blinks); hold again: off.
 - New: the page keys glow dimly where the selected track has locks.
 - New: scene mutes. In SCENE mode right click a scene pad: the tracks it mutes while it is on.
