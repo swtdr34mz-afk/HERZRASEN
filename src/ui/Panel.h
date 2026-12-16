@@ -25,7 +25,8 @@ public:
     bool isInterestedInFileDrag(const juce::StringArray &files) override;
     void filesDropped(const juce::StringArray &files, int x, int y) override;
     void paintLocks(int stepKey);
-    void modeMenu(int i);           /* FUNC + a mode key: SOUND, TRACK, PATTERN, SONG */   /* a held step dragged over others: its locks painted onto them */
+    void modeMenu(int i);           /* FUNC + a mode key: SOUND, TRACK, PATTERN, SONG */
+    void songMenu();   /* a held step dragged over others: its locks painted onto them */
     static constexpr int W = 1600, H = 910;
     explicit Panel(HzProcessor &);
     ~Panel() override;

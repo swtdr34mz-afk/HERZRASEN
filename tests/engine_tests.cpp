@@ -109,6 +109,11 @@ int main()
         CHECK(back.toString() == "3:2,5:1,7:3", "song: saved and read back (%s)", back.toString().c_str());
         CHECK(Song::parse("999:0,x", 128).rows.size() == 2 && Song::parse("999:0", 128).rows[0].pat == 127, "song: bad text stays in range");
         Song none; CHECK(none.advance() == -1 && none.first() == -1, "song: empty song plays nothing");
+        Song ed = Song::fromPicks({ 3, 3, 5, 7 });          /* 3:2, 5:1, 7:1 */
+        ed.edit(0, Song::E_MORE, 0); ed.edit(1, Song::E_LESS, 0); ed.edit(2, Song::E_UP, 0); ed.edit(0, Song::E_INSERT, 9);
+        CHECK(ed.toString() == "9:1,3:3,7:1,5:1", "song edit: more, less (stays 1), up, insert (%s)", ed.toString().c_str());
+        ed.edit(3, Song::E_DOWN, 0); ed.edit(1, Song::E_REPLACE, 11); ed.edit(0, Song::E_DELETE, 0);
+        CHECK(ed.toString() == "11:3,7:1,5:1" && !ed.edit(5, Song::E_DELETE, 0), "song edit: down at the end, replace, delete, out of range (%s)", ed.toString().c_str());
     }
 
     /* every machine, every track that may run it, three rates: it sounds, stays finite, under -3 dBFS, dies away */

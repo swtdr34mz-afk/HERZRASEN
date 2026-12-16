@@ -2,6 +2,7 @@
    Plain C++, no JUCE: the processor keeps one (changed only under its lock), the tests use it as it is. */
 #pragma once
 #include <cstdlib>
+#include <utility>
 #include <string>
 #include <vector>
 
@@ -33,6 +34,25 @@ struct Song
             else if (s.rows.size() < 99) s.rows.push_back({ p, 1 });
         }
         return s;
+    }
+
+    /* an edit of one row (the song menu): 0 one more repeat, 1 one less, 2 up, 3 down, 4 insert pat before it,
+       5 pat instead, 6 delete; false: nothing changed */
+    enum Edit { E_MORE, E_LESS, E_UP, E_DOWN, E_INSERT, E_REPLACE, E_DELETE };
+    bool edit(int r, int what, int pat)
+    {
+        if (r < 0 || r >= (int)rows.size()) return false;
+        Row &w = rows[(size_t)r];
+        switch (what) {
+        case E_MORE: if (w.reps >= 64) return false; ++w.reps; return true;
+        case E_LESS: if (w.reps <= 1) return false; --w.reps; return true;
+        case E_UP: if (r == 0) return false; std::swap(rows[(size_t)r], rows[(size_t)r - 1]); return true;
+        case E_DOWN: if (r + 1 >= (int)rows.size()) return false; std::swap(rows[(size_t)r], rows[(size_t)r + 1]); return true;
+        case E_INSERT: if (rows.size() >= 99) return false; rows.insert(rows.begin() + r, Row{ pat, 1 }); return true;
+        case E_REPLACE: w.pat = pat; return true;
+        case E_DELETE: rows.erase(rows.begin() + r); return true;
+        default: return false;
+        }
     }
 
     /* saved as "pattern:repeats,..." */

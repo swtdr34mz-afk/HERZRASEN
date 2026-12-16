@@ -3,8 +3,11 @@
 ## Stand (16.12.2026) – Etappe 2, Teil 4
 - Resampling (PR #19) gemergt. MIDI-Spuren sind seit 1.0.13 drin, ihre Notiz geht mit dem nächsten Release raus.
 - PR #21: TRANSIENT-Slicing (Rechtsklick Spur → Slices: Grid / Transient; `findOnsets` beim Laden jedes Samples, `sliceBounds` in dsp/Engine.cpp, gespeichert als `sliceAuto`) + SAMPLE CHAINS (mehrere Dateien auf ein Pad ziehen → `makeChain`, WAV in Documents/HERZRASEN/Chains, SLC passend). Tests: engine_tests (Treffer, Slice-Grenzen), snapshot (Chain, State).
-- Noch offen Etappe 2: Multi-Map, fehlende Trig-Bedingungen prüfen, Song-Zeile im OLED + Song bearbeiten, Homepage-Manual (content.py) um SONG, MIDI TRACKS, RESAMPLING, TRANSIENT, CHAINS ergänzen.
-- Nächster Schritt: Homepage-Manual nachziehen, dann Multi-Map.
+- PR #21 gemergt, Homepage-Manual (PR #160) nachgezogen.
+- PR #22: MULTI MAP (PRESET-Menü; MIDI-Kanal 1-12 spielt Spur 1-12 chromatisch, `multiMap`).
+- PR #23: SONG bearbeiten (FUNC + MACRO; `Song::edit` in dsp/Song.h, getestet) + Song-Zeile im OLED (S03/07).
+- 16.12.: #22 als 1.0.16 draußen; Homepage-Manual um MULTI MAP + Song bearbeiten ergänzt. Trig-Bedingungen mit dem Original-Handbuch (OS 1.71) abgeglichen: alle da (%, FILL, PRE, NEI, 1ST, A:B je mit Gegenteil) plus Extras F%, >=N, <N; Panel-A:B 1:2 bis 8:8 wie die Hardware.
+- Etappe 2 fertig. Nächster Schritt: Tom fragen, was als Nächstes kommt.
 
 ## Stand (15.12.2026) – Etappe 2
 - SONG MODE: PR #17 gemergt (Listen-Taste nimmt Song auf, Klick an/aus, FUNC = neu; Logik dsp/Song.h, Tests in engine_tests). Chain-Fix: gleiche Patterns hintereinander.

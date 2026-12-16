@@ -811,6 +811,8 @@ struct Panel::Display : juce::Component
         fill(0, 0, 128, 9);
         const int pat = p.curPat.load();
         juce::String head = juce::String::charToString((juce::juce_wchar)('A' + pat / 16)) + juce::String(pat % 16 + 1).paddedLeft('0', 2) + ":" + panel.pageName();
+        if (p.songMode.load() && p.songRows.load() > 0)   /* SONG MODE: the row it is on, of how many */
+            head = head.substring(0, 4) + "S" + juce::String(p.songRowNow.load() + 1).paddedLeft('0', 2) + "/" + juce::String(p.songRows.load()).paddedLeft('0', 2);
         str(head, 1, 1, true, 12);
         str("BPM " + juce::String(p.bpmNow.load(), 1), 128 - 6 * 9, 1, true, 9);
         if (juce::Time::getMillisecondCounter() < panel.msgUntil) {
@@ -1592,7 +1594,7 @@ void Panel::modeMenu(int i)
         m.addSubMenu("Pattern change", cm);
         m.addItem(4, "Clear the pattern");
     } else {
-        message("SONG MODE: UPDATE 1.1", "CHAINS: THE CHAIN KEY");
+        songMenu();
         return;
     }
     m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this).withMousePosition(), [this, t](int r) {
@@ -1618,6 +1620,47 @@ void Panel::modeMenu(int i)
         else if (r >= 400 && r <= 464) { const int v = r - 400; proc.editCurrent([&](Pattern &p) { for (auto &ts : p.t) ts.length = (uint8_t)v; }, "PATTERN LENGTH"); }
         else if (r >= 500 && r < 504) proc.changeMode.store(r - 500);
         else if (r == 4) proc.editCurrent([&](Pattern &p) { p.clear(); }, "PATTERN CLEARED");
+    });
+}
+
+/* FUNC + MACRO: the song, row by row - repeats, move, delete, insert the pattern that plays; ids 1000 + row * 10 */
+static juce::String patLabel(int pat) { return juce::String::charToString((juce::juce_wchar)('A' + pat / 16)) + juce::String(pat % 16 + 1).paddedLeft('0', 2); }
+void Panel::songMenu()
+{
+    const Song sg = proc.songCopy();
+    const int cur = proc.curPat.load();
+    juce::PopupMenu m;
+    m.addSectionHeader("SONG - " + juce::String((int)sg.rows.size()) + " ROWS");
+    for (int r = 0; r < (int)sg.rows.size(); ++r) {
+        const auto &row = sg.rows[(size_t)r];
+        juce::PopupMenu rm;
+        const int b = 1000 + r * 10;
+        rm.addItem(b + 0, "One more repeat", row.reps < 64);
+        rm.addItem(b + 1, "One repeat less", row.reps > 1);
+        rm.addItem(b + 2, "Move up", r > 0);
+        rm.addItem(b + 3, "Move down", r + 1 < (int)sg.rows.size());
+        rm.addItem(b + 4, "Insert " + patLabel(cur) + " before it", sg.rows.size() < 99);
+        rm.addItem(b + 5, "Play " + patLabel(cur) + " here instead");
+        rm.addItem(b + 6, "Delete the row");
+        m.addSubMenu(juce::String(r + 1).paddedLeft('0', 2) + "  " + patLabel(row.pat) + "  x" + juce::String(row.reps), rm);
+    }
+    m.addSeparator();
+    m.addItem(1, "Add " + patLabel(cur) + " at the end", sg.rows.size() < 99);
+    m.addItem(2, proc.songMode.load() ? "Song mode off" : "Song mode on", !sg.empty());
+    m.addItem(3, "Clear the song", !sg.empty());
+    m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this).withMousePosition(), [this, cur](int res) {
+        if (res <= 0) return;
+        Song s = proc.songCopy();
+        auto &rows = s.rows;
+        if (res == 1) rows.push_back({ cur, 1 });
+        else if (res == 2) { proc.songMode.store(!proc.songMode.load()); return; }
+        else if (res == 3) rows.clear();
+        else if (res >= 1000) {
+            if (!s.edit((res - 1000) / 10, (res - 1000) % 10, cur)) return;
+        }
+        proc.setSong(s, true);
+        if (s.empty()) proc.songMode.store(false);
+        message("SONG EDITED", juce::String((int)s.rows.size()) + " ROWS");
     });
 }
 
