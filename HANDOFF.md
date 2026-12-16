@@ -6,8 +6,8 @@
 - PR #21 gemergt, Homepage-Manual (PR #160) nachgezogen.
 - PR #22: MULTI MAP (PRESET-Menü; MIDI-Kanal 1-12 spielt Spur 1-12 chromatisch, `multiMap`).
 - PR #23: SONG bearbeiten (FUNC + MACRO; `Song::edit` in dsp/Song.h, getestet) + Song-Zeile im OLED (S03/07).
-- Noch offen Etappe 2: fehlende Trig-Bedingungen prüfen; Homepage-Manual um MULTI MAP und Song-Bearbeiten ergänzen.
-- Nächster Schritt: Trig-Bedingungen mit dem Original-Manual abgleichen.
+- 16.12.: #22 als 1.0.16 draußen; Homepage-Manual um MULTI MAP + Song bearbeiten ergänzt. Trig-Bedingungen mit dem Original-Handbuch (OS 1.71) abgeglichen: alle da (%, FILL, PRE, NEI, 1ST, A:B je mit Gegenteil) plus Extras F%, >=N, <N; Panel-A:B 1:2 bis 8:8 wie die Hardware.
+- Etappe 2 fertig. Nächster Schritt: Tom fragen, was als Nächstes kommt.
 
 ## Stand (15.12.2026) – Etappe 2
 - SONG MODE: PR #17 gemergt (Listen-Taste nimmt Song auf, Klick an/aus, FUNC = neu; Logik dsp/Song.h, Tests in engine_tests). Chain-Fix: gleiche Patterns hintereinander.
