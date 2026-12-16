@@ -108,6 +108,8 @@ void Bar::presetMenu()
     auto *so = proc.separateOuts();
     m.addItem(10002, "Separate outs (routed channels leave the stereo mix)", true, so != nullptr && so->getValue() >= 0.5f);
     m.addItem(10003, "DAW mode (the sequencer stays quiet, the DAW plays the notes)", true, proc.dawMode.load());
+    m.addItem(10005, "Accent as ghost notes (accent trigs softer and shorter)", true, proc.accentGhost.load());
+    m.addItem(10006, "LFO random glides (slew on the RND wave)", true, proc.rndSlew.load());
     m.addItem(10004, "Multi map (MIDI channel 1-12 plays track 1-12 over the keyboard, C3 = its pitch)", true, proc.multiMap.load());
     m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this).withTargetScreenArea(localAreaToGlobal(box(B_PRESET).toNearestInt())),
                     [this](int r) {
@@ -125,6 +127,10 @@ void Bar::presetMenu()
                             proc.dawMode = !proc.dawMode.load();
                         else if (r == 10004)
                             proc.multiMap = !proc.multiMap.load();
+                        else if (r == 10005)
+                            proc.accentGhost = !proc.accentGhost.load();
+                        else if (r == 10006)
+                            proc.rndSlew = !proc.rndSlew.load();
                         else if (r >= 1)
                             proc.setCurrentProgram(r - 1);
                         timerCallback();

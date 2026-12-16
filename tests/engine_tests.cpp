@@ -67,6 +67,18 @@ static void shortKit(Engine &e)
 
 int main()
 {
+    {   /* PAGE LOOP: only the looped page plays; past the track's length it is ignored */
+        auto e = std::make_unique<Engine>();
+        e->pat.t[T_BD].length = 32;
+        bool inPage = true;
+        e->loopPage = 1;
+        for (long k = 0; k < 40; ++k) { const int i = e->stepIndex(T_BD, k); inPage = inPage && i >= 16 && i < 32; }
+        CHECK(inPage && e->stepIndex(T_BD, 3) == 19, "page loop: steps 17-32 only");
+        e->loopPage = 3;
+        CHECK(e->stepIndex(T_BD, 35) == 3, "page loop: a page past the length plays the track as usual");
+        e->loopPage = -1;
+        CHECK(e->stepIndex(T_BD, 35) == 3 && e->stepIndex(T_BD, 20) == 20, "page loop off: all steps");
+    }
     {   /* TRANSIENT slicing: four hits in a quiet second are found where they are; the slices sit on them */
         SampleData sd;
         sd.rate = 48000.0f;
@@ -195,6 +207,27 @@ int main()
         for (int s : {0, 4, 8, 12}) e->pat.t[T_BD].s[s].type = TRIG_NOTE;
         const Out o = run(*e, SR, 1.99f, tr);
         CHECK(onsets(o, SR) == 4, "four trigs, %d hits", onsets(o, SR));
+    }
+    /* ACCENT GHOST: an accent trig plays louder normally, softer as a ghost note */
+    {
+        auto level = [&](bool ghost) {
+            auto e = fresh(SR);
+            shortKit(*e);
+            e->pat.t[T_BD].s[0].type = TRIG_NOTE;
+            e->pat.t[T_BD].s[0].accent = 1;
+            e->accentGhost = ghost;
+            const Out o = run(*e, SR, 0.4f, tr);
+            return rms(o, SR, 0.0f, 0.15f);
+        };
+        auto plain = [&] {
+            auto e = fresh(SR);
+            shortKit(*e);
+            e->pat.t[T_BD].s[0].type = TRIG_NOTE;
+            const Out o = run(*e, SR, 0.4f, tr);
+            return rms(o, SR, 0.0f, 0.15f);
+        };
+        const float a = level(false), g = level(true), p0 = plain();
+        CHECK(a > p0 && g < p0 && g > 0.01f, "accent %.3f > plain %.3f > ghost %.3f", a, p0, g);
     }
     /* MIDI TRACKS: MIDI only - four notes out on its channel and note, no sound; BOTH - notes and sound */
     {

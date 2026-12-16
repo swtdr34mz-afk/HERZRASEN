@@ -1,6 +1,11 @@
 # Changes
 
 ## Unreleased
+- New: PAGE LOOP. Hold PAGE: the page shown loops on its own (its LED blinks); hold again: off.
+- New: the page keys glow dimly where the selected track has locks.
+- New: scene mutes. In SCENE mode right click a scene pad: the tracks it mutes while it is on.
+- New: accent as ghost notes (PRESET menu): accent trigs softer and shorter instead of harder.
+- New: LFO random glide (PRESET menu): the RND wave glides instead of jumping.
 
 ## 1.0.18
 - New: live recording with trig conditions (FUNC + SCENE, Live recording: condition). With FILL held, recorded trigs get FILL.

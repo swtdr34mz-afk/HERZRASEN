@@ -543,7 +543,7 @@ struct Panel::Pad : juce::Component
     void setState(int s) { if (s != state) { state = s; repaint(); } }
     void mouseDown(const juce::MouseEvent &e) override
     {
-        if (e.mods.isPopupMenu()) return;
+        if (e.mods.isPopupMenu()) { if (panel.padMode == PM_SCENE) panel.sceneMuteMenu(index); return; }
         const float rel = 1.0f - (float)e.y / (float)getHeight();
         downY = e.getScreenY();
         panel.mouseClick = true;   /* (AUDITION off: the click only selects) */
@@ -1071,7 +1071,7 @@ void Panel::build()
             static const Page own[6][3] = {{P_TRIG, P_TRIG2, P_EUCLID}, {P_SRC, P_DLY, P_SRC}, {P_SMPL, P_SMPL2, P_REV},
                                            {P_FLTR, P_FLTR2, P_DIS}, {P_AMP, P_CMP, P_AMP}, {P_LFO, P_LFO2, P_FXLFO}};
             for (auto pg : own[i]) if (page == pg) return 1.0f;
-            return 0.0f;
+            return (lockPages >> i) & 1u ? 0.22f : 0.0f;   /* a dim light: the track has locks on this page */
         };
         k->onDown = [this, i](const juce::ModifierKeys &m) { pageKey(i, m); };
     }
@@ -1173,8 +1173,14 @@ void Panel::build()
             funcLatch = false;
             return;
         }
-        stepPage = (stepPage + 1) % pages;
+        pageDownAt = juce::Time::getMillisecondCounterHiRes();
     };
+    pg->onUp = [this] {
+        if (pageDownAt <= 0.0) return;   /* (held: the loop was switched already) */
+        pageDownAt = 0.0;
+        stepPage = (stepPage + 1) % juce::jmax(1, (trackLength() + 15) / 16);
+    };
+    pgKey = pg;
     /* the encoders, the pads, the steps, the display */
     for (int k = 0; k < 8; ++k) encoders.push_back(add<Encoder>(*this, k, L::ENC_X[k % 4], L::ENC_Y[k / 4], 54.0f, 900u + (uint32_t)k));
     for (int i = 0; i < 12; ++i) pads.push_back(add<Pad>(*this, i, 300u + (uint32_t)i * 17u));
@@ -1670,6 +1676,43 @@ void Panel::songMenu()
     });
 }
 
+/* the page keys a track's locks sit on: bit 1 SYNTH, 2 SAMPLE, 3 FILTER, 4 AMP, 5 LFO */
+uint8_t Panel::lockPagesOf(const hz::TrackSeq &ts)
+{
+    uint8_t m = 0;
+    for (const auto &st : ts.s)
+        for (const auto &l : st.lock) {
+            if (l.p == 255) continue;
+            const int p = l.p;
+            if (p < TP_S_TUN) m |= 1u << 1;
+            else if (p < TP_F_ATK || (p >= TP_X_SMP && p <= TP_X_SRR) || p == TP_X_SLC || p == TP_X_SLI) m |= 1u << 2;
+            else if (p < TP_A_ATK || (p >= TP_X_BWH && p <= TP_X_BWP)) m |= 1u << 3;
+            else if (p < TP_X_SMP) m |= 1u << 4;
+            else if (p >= TP_L_SPD && p < TP_MACH) m |= 1u << 5;
+        }
+    return m;
+}
+
+/* SCENE: right click a scene pad - the tracks it mutes while it is on */
+void Panel::sceneMuteMenu(int sc)
+{
+    const uint32_t cur = proc.sceneMute[sc].load() & 0xfffu;
+    juce::PopupMenu m;
+    m.addSectionHeader("SCENE " + juce::String(sc + 1) + " - MUTES");
+    m.addItem(1, "Take the mutes as they are now", proc.mutes.load() != 0);
+    for (int t = 0; t < NTR; ++t) m.addItem(100 + t, juce::String(TR_SHORT[t]), true, (cur >> t) & 1u);
+    m.addItem(2, "No mutes in this scene", cur != 0);
+    m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this).withMousePosition(), [this, sc](int r) {
+        uint32_t v = proc.sceneMute[sc].load() & 0xfffu;
+        if (r == 1) v = proc.mutes.load() & 0xfffu;
+        else if (r == 2) v = 0;
+        else if (r >= 100 && r < 100 + NTR) v ^= 1u << (r - 100);
+        else return;
+        proc.sceneMute[sc].store(v);
+        message("SCENE " + juce::String(sc + 1) + " MUTES", v == 0 ? juce::String("NONE") : juce::String(juce::countNumberOfBits(v)) + " TRACKS");
+    });
+}
+
 void Panel::paintLocks(int j)
 {
     const int t = sel(), from = heldStep, to = stepPage * 16 + j;
@@ -1851,6 +1894,18 @@ void Panel::loadSampleFor(int t)
 /* ---------------------------------------------------------------------------------------- the clock */
 void Panel::poll()
 {
+    /* PAGE held: PAGE LOOP on the page shown, or off */
+    if (pgKey != nullptr && pageDownAt > 0.0 && pgKey->isMouseButtonDown() && juce::Time::getMillisecondCounterHiRes() - pageDownAt > 600.0) {
+        pageDownAt = 0.0;
+        const bool off = proc.loopPage.load() == stepPage;
+        proc.loopPage.store(off ? -1 : stepPage);
+        message(off ? juce::String("PAGE LOOP OFF") : "PAGE LOOP " + juce::String(stepPage + 1), off ? juce::String() : juce::String("HOLD PAGE: OFF"));
+    }
+    /* which page keys have locks on the track (a dim light), at most five times a second */
+    if (juce::Time::getMillisecondCounterHiRes() - lockPagesAt > 200.0) {
+        lockPagesAt = juce::Time::getMillisecondCounterHiRes();
+        lockPages = lockPagesOf(proc.current().t[sel()]);
+    }
     /* FUNC held for half a second: it stays on (a mouse can't hold it and click elsewhere) */
     if (fnKey != nullptr && fnDownAt > 0.0 && !funcHold && fnKey->isMouseButtonDown()
         && juce::Time::getMillisecondCounterHiRes() - fnDownAt > 500.0) {
@@ -2130,7 +2185,9 @@ void Panel::paint(juce::Graphics &g)
     };
     const int pages = juce::jmax(1, (trackLength() + 15) / 16);
     const int playPage = proc.playing() ? juce::jmax(0, proc.stepNow[sel()].load()) / 16 : -1;
-    for (int i = 0; i < 4; ++i) led(1458.0f + 21.0f * (float)i, 760.0f, i == stepPage || i == playPage, i < pages ? REC_RED : juce::Colour(0xff402030));
+    const int lp = proc.loopPage.load();
+    const bool blink = std::fmod(juce::Time::getMillisecondCounter() * 0.003, 1.0) < 0.5;   /* PAGE LOOP: its page blinks */
+    for (int i = 0; i < 4; ++i) led(1458.0f + 21.0f * (float)i, 760.0f, i == lp ? blink : (i == stepPage || i == playPage), i < pages ? REC_RED : juce::Colour(0xff402030));
     for (int i = 0; i < 4; ++i) led(i < 3 ? L::BANK_X[i] - 26.0f : 1059.0f - 34.0f, i < 3 ? L::LED_Y - 2.0f : L::LED_Y - 2.0f, proc.changeMode.load() == i, REC_RED);
 }
 
