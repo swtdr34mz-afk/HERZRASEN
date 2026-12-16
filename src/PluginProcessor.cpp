@@ -38,6 +38,8 @@ juce::AudioProcessor::BusesProperties HzProcessor::buses()
 {
     BusesProperties b;
     b = b.withOutput("Main", juce::AudioChannelSet::stereo(), true);
+    /* SAMPLING: an optional input (off unless the host's side-chain is switched on), so the plugin stays an instrument */
+    b = b.withInput("Sidechain", juce::AudioChannelSet::stereo(), false);
     for (int v = 0; v < NVOICE; ++v)
         b = b.withOutput(juce::String(OUT_NAME[v]) + " Out", juce::AudioChannelSet::stereo(), false);
     return b;
@@ -221,7 +223,7 @@ void HzProcessor::setChain(const std::vector<int> &c)
 
 void HzProcessor::resetMidiTracks()
 {
-    for (int i = 0; i < NTR; ++i) sliceAuto[(size_t)i].store(0);
+    for (int i = 0; i < NTR; ++i) { sliceAuto[(size_t)i].store(0); lfoMicro[(size_t)i].store(0); }
     for (int i = 0; i < NTR; ++i) { midiMode[(size_t)i].store(0); midiCh[(size_t)i].store(i + 1); midiNote[(size_t)i].store(60); }
 }
 
@@ -233,6 +235,7 @@ void HzProcessor::setSong(const Song &sg, bool keepPlace)
     song.restart();
     if (keepPlace && !song.rows.empty()) song.row = juce::jlimit(0, (int)song.rows.size() - 1, row);
     songRowNow.store(song.row);
+    rowPlaying = song.row; rowPending = -1;
     songRows.store((int)song.rows.size());
 }
 
@@ -338,14 +341,18 @@ bool HzProcessor::isBusesLayoutSupported(const BusesLayout &layouts) const
         if (!s.isDisabled() && s != juce::AudioChannelSet::stereo())
             return false;
     }
-    return layouts.inputBuses.isEmpty();
+    if (layouts.inputBuses.size() > 1) return false;
+    for (const auto &in : layouts.inputBuses)   /* the sampling input: off, mono or stereo */
+        if (!in.isDisabled() && in != juce::AudioChannelSet::stereo() && in != juce::AudioChannelSet::mono()) return false;
+    return true;
 }
 
-void HzProcessor::prepareToPlay(double sampleRate, int)
+void HzProcessor::prepareToPlay(double sampleRate, int block)
 {
     engine->prepare((float)sampleRate);
     resBuf.assign((size_t)(sampleRate * 60.0), 0.0f);
     prevBlock.assign(16384, 0.0f);
+    inMono.assign((size_t)std::max(block, 16384), 0.0f);
     prevN = 0;
     resampleState.store(0);
     patVersionEngine = 0;
@@ -395,6 +402,23 @@ void HzProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuffe
     juce::ScopedNoDenormals noDenormals;
     const int n = buffer.getNumSamples();
     Engine &e = *engine;
+    /* SAMPLING: the input as it comes in (before the output overwrites the same channels), mono */
+    inLive = false;
+    if (getBusCount(true) > 0 && getBus(true, 0)->isEnabled() && (int)inMono.size() >= n) {
+        auto in = getBusBuffer(buffer, true, 0);
+        const int ch = in.getNumChannels();
+        if (ch > 0) {
+            inLive = true;
+            float pk = 0.0f;
+            for (int i = 0; i < n; ++i) {
+                float s = 0.0f;
+                for (int c = 0; c < ch; ++c) s += in.getSample(c, i);
+                inMono[(size_t)i] = s / (float)ch;
+                pk = std::max(pk, std::fabs(inMono[(size_t)i]));
+            }
+            inPeak.store(std::max(pk, inPeak.load() * 0.9f));
+        }
+    }
     for (int p = 0; p < numParams(); ++p) e.setParam(p, params[(size_t)p]->getValue());
 
     /* the clock: the host's while it plays; else its own (the host's tempo if it has one) */
@@ -420,7 +444,7 @@ void HzProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuffe
         if (nextPat.load() >= 0) { switchTo(nextPat.exchange(-1)); }
         else if (songMode.load()) {            /* SONG MODE: from the first row */
             const juce::SpinLock::ScopedTryLockType lk(lock);
-            if (lk.isLocked() && !song.empty()) { song.restart(); songRowNow.store(0); if (song.first() != curPat.load()) switchTo(song.first()); }
+            if (lk.isLocked() && !song.empty()) { song.restart(); songRowNow.store(0); rowPlaying = 0; rowPending = -1; if (song.first() != curPat.load()) switchTo(song.first()); }
         }
         nextDecidedAt = -1.0;
     }
@@ -435,7 +459,10 @@ void HzProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuffe
         const juce::SpinLock::ScopedTryLockType lk(lock);
         if (lk.isLocked()) {
             if (play) {
-                const int steps = patternSteps(pats[(size_t)curPat.load()]);
+                int steps = patternSteps(pats[(size_t)curPat.load()]);
+                /* SONG: a row with a length plays only that many steps of its pattern */
+                if (songMode.load() && rowPlaying >= 0 && rowPlaying < (int)song.rows.size() && song.rows[(size_t)rowPlaying].len > 0)
+                    steps = std::min(steps, song.rows[(size_t)rowPlaying].len);
                 const double len = steps * 0.25;
                 const int mode = changeMode.load();
                 int want = nextPat.load();
@@ -445,6 +472,7 @@ void HzProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuffe
                         nextDecidedAt = patStartPpq;
                         want = song.advance();
                         songRowNow.store(song.row);
+                        rowPending = song.row;
                         if (want != curPat.load()) nextPat.store(want); else want = -1;
                     } else if (chain.size() > 1) {
                         nextDecidedAt = patStartPpq;
@@ -458,7 +486,9 @@ void HzProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuffe
                     curPat.store(nextPat.exchange(-1));
                     ++patVersion;
                     if (mode != 2) { patStartPpq = t.ppq; e.restart(); }
+                    if (rowPending >= 0) { rowPlaying = rowPending; rowPending = -1; }
                 }
+                if (t.ppq - patStartPpq >= len && rowPending >= 0) { rowPlaying = rowPending; rowPending = -1; }   /* (the same pattern again: its next row) */
                 while (t.ppq - patStartPpq >= len) patStartPpq += len;
                 patSteps.store(steps);
                 patPos.store((int)((t.ppq - patStartPpq) / 0.25));
@@ -493,6 +523,7 @@ void HzProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuffe
     e.loopPage = loopPage.load();
     e.accentGhost = accentGhost.load();
     e.rndSlew = rndSlew.load();
+    e.cmpKey = cmpKey.load();
     {
         const uint32_t so = solos.load();
         const int sc = sceneOn.load();
@@ -573,6 +604,7 @@ void HzProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuffe
     for (int i = 0; i < NTR; ++i) {
         e.midiMode[i] = (uint8_t)midiMode[(size_t)i].load();
         e.sliceAuto[i] = (uint8_t)sliceAuto[(size_t)i].load();
+        e.lfoMicro[i] = (uint8_t)lfoMicro[(size_t)i].load();
         e.midiCh[i] = (uint8_t)juce::jlimit(1, 16, midiCh[(size_t)i].load());
         e.midiNote[i] = (uint8_t)juce::jlimit(0, 127, midiNote[(size_t)i].load());
     }
@@ -587,13 +619,14 @@ void HzProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuffe
     /* RESAMPLING: armed, it waits for the pattern's next pass, then takes one pass of the main out (mono). The clock
        sees a new pass one block late, so the last block is kept and its tail (since the pass began) goes in first. */
     if (const int rs = resampleState.load(); rs == 1 || rs == 2) {
-        const double inPat = t.ppq - patStartPpq;
+        const double inPat = t.ppq;   /* (t.ppq counts from the pattern's start already: once more was wrong after the first pass) */
         int from = 0;
         if (rs == 1) {
             from = -1;
             if (play && resLastInPat >= 0.0 && inPat < resLastInPat) {
                 const int k = juce::jlimit(0, prevN, (int)std::lround(inPat / spb));
-                resLen = juce::jmin((int)resBuf.size(), (int)std::lround(patSteps.load() * 0.25 / spb));
+                const int steps = resSource == 1 && sampleSteps.load() > 0 ? sampleSteps.load() : patSteps.load();   /* SAMPLING: its length in steps */
+                resLen = juce::jmin((int)resBuf.size(), (int)std::lround(steps * 0.25 / spb));
                 resPos = 0;
                 for (int i = prevN - k; i < prevN && resPos < resLen; ++i) resBuf[(size_t)resPos++] = prevBlock[(size_t)i];
                 resampleState.store(2);
@@ -601,10 +634,10 @@ void HzProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuffe
             }
             resLastInPat = play ? inPat : -1.0;
             prevN = juce::jmin(n, (int)prevBlock.size());
-            for (int i = 0; i < prevN; ++i) prevBlock[(size_t)i] = 0.5f * (L[n - prevN + i] + R[n - prevN + i]);
+            for (int i = 0; i < prevN; ++i) prevBlock[(size_t)i] = resSource == 1 ? (inLive ? inMono[(size_t)(n - prevN + i)] : 0.0f) : 0.5f * (L[n - prevN + i] + R[n - prevN + i]);
         }
         if (from >= 0 && resampleState.load() == 2) {
-            for (int i = from; i < n && resPos < resLen; ++i) resBuf[(size_t)resPos++] = 0.5f * (L[i] + R[i]);
+            for (int i = from; i < n && resPos < resLen; ++i) resBuf[(size_t)resPos++] = resSource == 1 ? (inLive ? inMono[(size_t)i] : 0.0f) : 0.5f * (L[i] + R[i]);
             if (resPos >= resLen || !play) resampleState.store(3);
         }
     }
@@ -657,14 +690,18 @@ int HzProcessor::loadSample(const juce::File &f, int slot)
     auto sd = std::make_shared<SampleData>();
     sd->d.resize((size_t)len);
     float pk = 1.0e-6f;
+    const bool stereo = b.getNumChannels() == 2;   /* STEREO SAMPLES: the middle plays through the voice, the side beside it */
+    if (stereo) sd->side.resize((size_t)len);
     for (int i = 0; i < len; ++i) {
         float s = 0.0f;
         for (int c = 0; c < b.getNumChannels(); ++c) s += b.getSample(c, i);
         s /= (float)juce::jmax(1, b.getNumChannels());
         sd->d[(size_t)i] = s;
-        pk = juce::jmax(pk, std::fabs(s));
+        if (stereo) sd->side[(size_t)i] = 0.5f * (b.getSample(0, i) - b.getSample(1, i));
+        pk = juce::jmax(pk, std::fabs(s) + (stereo ? std::fabs(sd->side[(size_t)i]) : 0.0f));
     }
     for (float &s : sd->d) s *= 0.79f / pk;
+    for (float &s : sd->side) s *= 0.79f / pk;
     sd->rate = (float)r->sampleRate;
     findOnsets(*sd);
     sd->name = f.getFileNameWithoutExtension().toUpperCase().substring(0, 12).toStdString();
@@ -679,9 +716,10 @@ juce::File HzProcessor::resampleFolder()
     return juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("HERZRASEN").getChildFile("Resampled");
 }
 
-bool HzProcessor::armResample(int track)
+bool HzProcessor::armResample(int track, int source)
 {
     if (!playing() || resBuf.empty()) return false;
+    resSource = source;
     resampleTrack.store(juce::jlimit(0, NTR - 1, track));
     resLastInPat = -1.0;
     prevN = 0;
@@ -699,7 +737,7 @@ void HzProcessor::timerCallback()
     if (len < 64) return;
     auto dir = resampleFolder();
     dir.createDirectory();
-    auto f = dir.getNonexistentChildFile("RESAMPLE-" + juce::Time::getCurrentTime().formatted("%Y%m%d-%H%M%S"), ".wav", false);
+    auto f = dir.getNonexistentChildFile(juce::String(resSource == 1 ? "SAMPLE-" : "RESAMPLE-") + juce::Time::getCurrentTime().formatted("%Y%m%d-%H%M%S"), ".wav", false);
     juce::AudioBuffer<float> b(1, len);
     b.copyFrom(0, 0, resBuf.data(), len);
     {
@@ -844,6 +882,7 @@ juce::ValueTree HzProcessor::projectTree() const
                 juce::ValueTree c("S");
                 c.setProperty("i", i, nullptr);
                 c.setProperty("d", blob(&poolUi[i], sizeof(PoolSound)), nullptr);
+                if (poolName[i].isNotEmpty()) c.setProperty("n", poolName[i], nullptr);
                 pl.addChild(c, -1, nullptr);
             }
         t.addChild(pl, -1, nullptr);
@@ -858,6 +897,9 @@ juce::ValueTree HzProcessor::projectTree() const
         juce::String sa;
         for (int i = 0; i < NTR; ++i) sa << (sliceAuto[(size_t)i].load() ? "1" : "0");
         t.setProperty("sliceAuto", sa, nullptr);
+        juce::String lm;
+        for (int i = 0; i < NTR; ++i) lm << (lfoMicro[(size_t)i].load() ? "1" : "0");
+        t.setProperty("lfoMicro", lm, nullptr);
     }
     t.setProperty("scenes", blob(scene, sizeof scene), nullptr);
     t.setProperty("perf", blob(perf, sizeof perf), nullptr);
@@ -876,6 +918,10 @@ juce::ValueTree HzProcessor::projectTree() const
     t.setProperty("multiMap", multiMap.load(), nullptr);
     t.setProperty("accentGhost", accentGhost.load(), nullptr);
     t.setProperty("rndSlew", rndSlew.load(), nullptr);
+    t.setProperty("cmpKey", cmpKey.load(), nullptr);
+    t.setProperty("sampleSteps", sampleSteps.load(), nullptr);
+    t.setProperty("padScale", padScale.load(), nullptr);
+    t.setProperty("padFold", padFold.load(), nullptr);
     {
         juce::StringArray sm;
         for (int i = 0; i < NSCENE; ++i) sm.add(juce::String((int)sceneMute[i].load()));
@@ -907,8 +953,12 @@ void HzProcessor::loadProject(const juce::ValueTree &t)
                 variants[juce::jlimit(0, NPAT - 1, (int)c.getProperty("i"))][(size_t)juce::jlimit(0, 3, (int)c.getProperty("k"))] = std::move(p);
         }
         for (auto &s : poolUi) s = PoolSound();
-        for (auto c : t.getChildWithName("POOL"))
-            unblob(c.getProperty("d").toString(), &poolUi[juce::jlimit(0, NPOOL - 1, (int)c.getProperty("i"))], sizeof(PoolSound));
+        for (auto &n : poolName) n.clear();
+        for (auto c : t.getChildWithName("POOL")) {
+            const int pi = juce::jlimit(0, NPOOL - 1, (int)c.getProperty("i"));
+            unblob(c.getProperty("d").toString(), &poolUi[pi], sizeof(PoolSound));
+            poolName[pi] = c.getProperty("n").toString();
+        }
         chain.clear();
         for (auto &s : juce::StringArray::fromTokens(t.getProperty("chain").toString(), ",", ""))
             if (s.isNotEmpty()) chain.push_back(juce::jlimit(0, NPAT - 1, s.getIntValue()));
@@ -926,6 +976,8 @@ void HzProcessor::loadProject(const juce::ValueTree &t)
         }
         const juce::String sa = t.getProperty("sliceAuto").toString();
         for (int i = 0; i < NTR; ++i) sliceAuto[(size_t)i].store(i < sa.length() && sa[i] == '1' ? 1 : 0);
+        const juce::String lmt = t.getProperty("lfoMicro").toString();
+        for (int i = 0; i < NTR; ++i) lfoMicro[(size_t)i].store(i < lmt.length() && lmt[i] == '1' ? 1 : 0);
     }
     if (!unblob(t.getProperty("scenes").toString(), scene, sizeof scene))
         for (auto &s : scene) for (auto &tr_ : s) for (float &x : tr_) x = NaNf;
@@ -942,6 +994,10 @@ void HzProcessor::loadProject(const juce::ValueTree &t)
     multiMap.store((bool)t.getProperty("multiMap", false));
     accentGhost.store((bool)t.getProperty("accentGhost", false));
     rndSlew.store((bool)t.getProperty("rndSlew", false));
+    cmpKey.store(juce::jlimit(-1, NTR - 1, (int)t.getProperty("cmpKey", -1)));
+    sampleSteps.store(juce::jlimit(0, 64, (int)t.getProperty("sampleSteps", 16)));
+    padScale.store(juce::jlimit(0, NPADSCALE - 1, (int)t.getProperty("padScale", 0)));
+    padFold.store((bool)t.getProperty("padFold", true));
     {
         auto sm = juce::StringArray::fromTokens(t.getProperty("sceneMutes").toString(), ",", "");
         for (int i = 0; i < NSCENE; ++i) sceneMute[i].store(i < sm.size() ? (uint32_t)sm[i].getIntValue() : 0u);
@@ -1120,3 +1176,18 @@ void HzProcessor::setCurrentProgram(int index)
 
 
 juce::AudioProcessor *JUCE_CALLTYPE createPluginFilter() { return new HzProcessor(); }
+
+/* a random name: a word for the character, a word for the thing, as the hardware offers when naming */
+juce::String HzProcessor::randomName()
+{
+    static const char *const A[] = {"DUSTY", "WARM", "DARK", "RAW", "TIGHT", "FAT", "THIN", "WET", "DRY", "HOT", "COLD", "LOW",
+                                    "HARD", "SOFT", "OLD", "NEW", "DEEP", "BENT", "LOUD", "SLY", "ODD", "RED", "GREY", "BIG"};
+    static const char *const B[] = {"KICK", "SNAP", "THUD", "TICK", "CLAP", "HIT", "BOOM", "ZAP", "TOM", "HAT", "PING", "KNOCK",
+                                    "BLIP", "CRACK", "PUNCH", "BUZZ", "THUMP", "CLICK", "DRUM", "BELL", "TAP", "SLAP", "BEAT", "WOOD"};
+    auto &r = juce::Random::getSystemRandom();
+    for (;;) {
+        juce::String n = juce::String(A[r.nextInt((int)(sizeof A / sizeof *A))]) + " " + B[r.nextInt((int)(sizeof B / sizeof *B))];
+        if (n.length() <= 12) return n;
+    }
+}
+

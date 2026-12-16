@@ -8,7 +8,7 @@
 
 struct Song
 {
-    struct Row { int pat = 0; int reps = 1; };
+    struct Row { int pat = 0; int reps = 1; int len = 0; };   /* len: the row plays only so many 1/16 steps (0: the whole pattern) */
     std::vector<Row> rows;
     int row = 0, rep = 0;                       /* where it is now */
 
@@ -59,7 +59,11 @@ struct Song
     std::string toString() const
     {
         std::string out;
-        for (auto &r : rows) { if (!out.empty()) out += ","; out += std::to_string(r.pat) + ":" + std::to_string(r.reps); }
+        for (auto &r : rows) {
+            if (!out.empty()) out += ",";
+            out += std::to_string(r.pat) + ":" + std::to_string(r.reps);
+            if (r.len > 0) out += ":" + std::to_string(r.len);   /* (old songs have no third number) */
+        }
         return out;
     }
     static Song parse(const std::string &txt, int npat)
@@ -74,7 +78,10 @@ struct Song
                 int p = std::atoi(item.substr(0, c).c_str()), r = c == std::string::npos ? 1 : std::atoi(item.substr(c + 1).c_str());
                 p = p < 0 ? 0 : p >= npat ? npat - 1 : p;
                 r = r < 1 ? 1 : r > 64 ? 64 : r;
-                s.rows.push_back({ p, r });
+                int l = 0;
+                const size_t c2 = c == std::string::npos ? std::string::npos : item.find(':', c + 1);
+                if (c2 != std::string::npos) { l = std::atoi(item.substr(c2 + 1).c_str()); l = l < 0 ? 0 : l > 256 ? 256 : l; }
+                s.rows.push_back({ p, r, l });
             }
             i = e + 1;
         }

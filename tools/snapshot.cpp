@@ -35,6 +35,23 @@ int main(int argc, char **argv)
         fails += ok ? 0 : 1;
         proc.resampleState.store(0);
     }
+    {   /* SAMPLING: with the side-chain input on, 4 steps of what comes in land in a track, from the pattern's start */
+        const bool busOk = proc.getBus(true, 0) != nullptr && proc.getBus(true, 0)->enable(true);
+        proc.sampleSteps.store(4);
+        const bool armed = proc.armResample(9, 1);
+        int blocks = 0, ph = 0;
+        while (proc.resampleState.load() != 3 && blocks < 4000) {
+            for (int i = 0; i < 512; ++i, ++ph) { const float s = 0.5f * std::sin((float)ph * 0.03f); buf.setSample(0, i, s); buf.setSample(1, i, s); }
+            proc.processBlock(buf, midi); ++blocks;
+        }
+        const int want = (int)std::lround(4 * 0.25 * 60.0 / proc.bpmNow.load() * 48000.0);
+        const bool ok = busOk && armed && proc.resampleState.load() == 3 && std::abs(proc.resampledLength() - want) <= 2 && proc.resampledPeak() > 0.3f;
+        std::printf("input sampling: %s (%d of %d samples, peak %.3f; bus %d armed %d state %d blocks %d)\n", ok ? "passed" : "FAILED", proc.resampledLength(), want, proc.resampledPeak(), (int)busOk, (int)armed, proc.resampleState.load(), blocks);
+        fails += ok ? 0 : 1;
+        proc.resampleState.store(0);
+        proc.getBus(true, 0)->enable(false);
+        buf.clear();
+    }
     {   /* SAMPLE CHAINS: three files (one 0.2 s, two 0.1 s, one at 44.1 kHz) -> one sample, 4 slices of 0.2 s, SLC 4 */
         juce::WavAudioFormat wav;
         juce::StringArray paths;
@@ -82,6 +99,23 @@ int main(int argc, char **argv)
         std::printf("live recording condition: %s (1:2 %d, FILL %d)\n", ok ? "passed" : "FAILED", ab, fl);
         fails += ok ? 0 : 1;
     }
+    {   /* SONG: a row with a length of 4 steps hands over to the next row after 4 steps */
+        proc.setInternalPlay(false);
+        for (int k = 0; k < 4; ++k) proc.processBlock(buf, midi);
+        Song sg; sg.rows.push_back({ 0, 1, 4 }); sg.rows.push_back({ 1, 1, 0 });
+        proc.setSong(sg);
+        proc.songMode.store(true);
+        proc.setInternalPlay(true);
+        int blocks = 0, stepsSeen = 0;
+        const int limit = (int)(48000.0 * 1.2 / 512.0);   /* 4 steps at 120 BPM: 0.5 s */
+        while (proc.curPat.load() != 1 && blocks < limit) { proc.processBlock(buf, midi); if (blocks == 2) stepsSeen = proc.patSteps.load(); ++blocks; }
+        const double sec = blocks * 512.0 / 48000.0;
+        const bool ok = proc.curPat.load() == 1 && stepsSeen == 4 && sec < 0.75;
+        std::printf("song row length: %s (row 1 for %.2f s, %d steps)\n", ok ? "passed" : "FAILED", sec, stepsSeen);
+        fails += ok ? 0 : 1;
+        proc.songMode.store(false);
+        proc.setSong(Song());
+    }
     {   /* MULTI MAP: channel 5 plays track 5 (and only it); off: the same note plays the selected track */
         proc.setInternalPlay(false);
         for (int k = 0; k < 40; ++k) proc.processBlock(buf, midi);
@@ -110,6 +144,21 @@ int main(int argc, char **argv)
         std::printf("lock pages: %s (%x)\n", ok ? "passed" : "FAILED", (unsigned)m);
         fails += ok ? 0 : 1;
     }
+    {   /* KEYS scales: major folded = the scale's notes in a row (below the root too); unfolded = gaps */
+        bool ok = true;
+        const int want[12] = { -8, -7, -5, -3, -1, 0, 2, 4, 5, 7, 9, 11 };
+        for (int i = 0; i < 12; ++i) ok = ok && padNoteFor(i, 1, true) == want[i];
+        ok = ok && padNoteFor(6, 1, false) == -999 && padNoteFor(7, 1, false) == 2 && padNoteFor(3, 0, true) == -2;
+        std::printf("pad scales: %s\n", ok ? "passed" : "FAILED");
+        fails += ok ? 0 : 1;
+    }
+    {   /* random names: two words, at most 12 letters, not always the same */
+        bool ok = true; juce::StringArray seen;
+        for (int k = 0; k < 200; ++k) { auto n = HzProcessor::randomName(); ok = ok && n.length() <= 12 && n.containsChar(' '); seen.addIfNotAlreadyThere(n); }
+        ok = ok && seen.size() > 20;
+        std::printf("random names: %s (%d different)\n", ok ? "passed" : "FAILED", seen.size());
+        fails += ok ? 0 : 1;
+    }
     /* the state: out and back in, the same */
     {
         juce::MemoryBlock mb;
@@ -118,18 +167,22 @@ int main(int argc, char **argv)
         proc.sliceAuto[3].store(1);  /* and a track's transient slicing, the multi map */
         proc.multiMap.store(true);
         proc.accentGhost.store(true); proc.rndSlew.store(true); proc.sceneMute[2].store(0b10010u);
+        proc.cmpKey.store(0); proc.padScale.store(2); proc.padFold.store(false);
+        { hz::PoolSound ps; ps.used = true; proc.setPoolSound(5, ps); proc.poolName[5] = "DUSTY KICK"; }
         proc.getStateInformation(mb);
         HzProcessor b;
         b.setStateInformation(mb.getData(), (int)mb.getSize());
         const bool same = !b.patternEmpty(0) && std::fabs(b.value(hz::gidx(hz::G_TEMPO)) - proc.value(hz::gidx(hz::G_TEMPO))) < 1e-4f
                           && b.mutes.load() == 0b101u && b.solos.load() == 0b1000u
                           && b.sliceAuto[3].load() == 1 && b.sliceAuto[2].load() == 0 && b.multiMap.load()
-                          && b.accentGhost.load() && b.rndSlew.load() && b.sceneMute[2].load() == 0b10010u && b.sceneMute[1].load() == 0u;
+                          && b.accentGhost.load() && b.rndSlew.load() && b.sceneMute[2].load() == 0b10010u && b.sceneMute[1].load() == 0u
+                          && b.cmpKey.load() == 0 && b.padScale.load() == 2 && !b.padFold.load() && b.poolName[5] == "DUSTY KICK";
         proc.mutes.store(0);
         proc.solos.store(0);
         proc.sliceAuto[3].store(0);
         proc.multiMap.store(false);
         proc.accentGhost.store(false); proc.rndSlew.store(false); proc.sceneMute[2].store(0);
+        proc.cmpKey.store(-1); proc.padScale.store(0); proc.padFold.store(true);
         std::printf("state round trip: %s\n", same ? "passed" : "FAILED");
         fails += same ? 0 : 1;
     }

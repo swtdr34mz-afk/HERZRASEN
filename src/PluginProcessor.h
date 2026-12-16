@@ -13,6 +13,27 @@
 #include "Engine.h"
 #include "../dsp/Song.h"
 
+/* KEYS mode: the pads' scales (pad 6 is the root, as before) */
+struct PadScale { const char *name; uint16_t mask; };   /* mask: bit n = semitone n is in the scale */
+constexpr int NPADSCALE = 11;
+inline constexpr PadScale PAD_SCALES[NPADSCALE] = {
+    { "Chromatic", 0xfff }, { "Major", 0xab5 }, { "Minor", 0x5ad }, { "Dorian", 0x6ad }, { "Phrygian", 0x5ab },
+    { "Lydian", 0xad5 }, { "Mixolydian", 0x6b5 }, { "Harmonic minor", 0x9ad }, { "Minor pentatonic", 0x4a9 },
+    { "Major pentatonic", 0x295 }, { "Blues", 0x4e9 } };
+/* the note a pad plays in KEYS mode (semitones from the root), or -999: none (outside the scale, FOLD off) */
+inline int padNoteFor(int pad, int scale, bool fold)
+{
+    const int rel = pad - 5;
+    const uint16_t m = PAD_SCALES[scale < 0 || scale >= NPADSCALE ? 0 : scale].mask;
+    if (!fold || m == 0xfff) {
+        const int pc = ((rel % 12) + 12) % 12;
+        return (m >> pc) & 1 ? rel : -999;
+    }
+    int deg[12], nd = 0;
+    for (int k = 0; k < 12; ++k) if ((m >> k) & 1) deg[nd++] = k;
+    const int oct = (rel >= 0 ? rel : rel - nd + 1) / nd, d = rel - oct * nd;
+    return oct * 12 + deg[d];
+}
 /* live recording: the conditions a recorded trig may get (the PATTERN menu) */
 struct RecCond { uint8_t c, a, b; const char *name; };
 constexpr int NREC_COND = 9;
@@ -98,12 +119,16 @@ public:
     Song song;                         /* (the message thread changes it under lock) */
     std::atomic<bool> songMode{false};
     std::atomic<int> songRowNow{0};    /* for the display */
-    std::atomic<int> songRows{0};      /* (how many rows: the display) */
+    std::atomic<int> songRows{0};
+    int rowPlaying = 0, rowPending = -1;  /* (audio thread: the song row that plays, the one picked for next) */      /* (how many rows: the display) */
     Song songCopy() const;             /* (a copy, under the lock: the menus) */
     void setSong(const Song &s, bool keepPlace = false);   /* keepPlace: an edit, the song plays on where it is */
     /* RESAMPLING: the main out, one pass of the pattern (from its next start), becomes a WAV in
        Documents/HERZRASEN/Resampled and the sample of a track (the slot's file is kept like a dropped one) */
-    bool armResample(int track);               /* false: not playing */
+    bool armResample(int track, int source = 0);   /* source 0: the main out; 1: the sampling input */
+    std::atomic<int> sampleSteps{16};          /* SAMPLING: how many 1/16 steps to record (0: the pattern's length) */
+    std::atomic<float> inPeak{0.0f};           /* SAMPLING: the input's level (the menu shows whether anything arrives) */
+    bool inputOn() const { return getBusCount(true) > 0 && getBus(true, 0)->isEnabled(); }               /* false: not playing */
     std::atomic<int> resampleState{0};         /* 0 idle, 1 waits for the pattern's start, 2 records, 3 done */
     std::atomic<int> resampleTrack{0};
     juce::String lastResample;                 /* (the message thread: the file it made) */
@@ -113,7 +138,8 @@ public:
     /* MIDI TRACKS (per track: OFF / MIDI only / MIDI + sound, channel, root note); the panel writes, the engine
        copies them each block */
     std::array<std::atomic<int>, hz::NTR> midiMode{}, midiCh{}, midiNote{};
-    std::array<std::atomic<int>, hz::NTR> sliceAuto{};     /* the track's slices on the sample's hits (TRANSIENT) */
+    std::array<std::atomic<int>, hz::NTR> sliceAuto{};
+    std::array<std::atomic<int>, hz::NTR> lfoMicro{};      /* LFO 1 moves the track's micro timing */     /* the track's slices on the sample's hits (TRANSIENT) */
     void resetMidiTracks();
 
     /* ---- the kit: as it was loaded or saved (RELOAD brings it back), CONTROL ALL */
@@ -150,7 +176,10 @@ public:
     std::atomic<bool> multiMap{false};
     std::atomic<int> loopPage{-1};                  /* PAGE LOOP: the page that loops (-1 off) */
     std::atomic<bool> accentGhost{false};           /* accent trigs as ghost notes */
-    std::atomic<bool> rndSlew{false};               /* LFO RND glides */
+    std::atomic<bool> rndSlew{false};
+    std::atomic<int> cmpKey{-1};
+    std::atomic<int> padScale{0};                   /* KEYS mode: the scale on the pads */
+    std::atomic<bool> padFold{true};                /* KEYS mode: only the scale's notes, one per pad */                    /* the compressor's key: a track (sidechain duck) or -1 the mix */               /* LFO RND glides */
     std::atomic<uint32_t> sceneMute[NSCENE];        /* the tracks a scene mutes while it is on (bit 31: it has its own) */              /* MULTI MAP: MIDI channel 1-12 plays track 1-12, chromatic */
     std::atomic<bool> dawMode{false};               /* DAW: the sequencer quiet, MIDI notes play the tracks */
     std::atomic<int> uiView{0};                     /* the open view: 0 PANEL, 1 SEQ, 2 SOUND (kept with the song) */
@@ -192,6 +221,10 @@ private:
     std::atomic<int> patVersion{1};
     int patVersionEngine = 0, patEngine = -1;
     hz::PoolSound poolUi[hz::NPOOL];
+public:
+    juce::String poolName[hz::NPOOL];          /* the pool sounds' names (empty: the machine's name shows) */
+    static juce::String randomName();          /* two words, at most 12 letters: for naming */
+private:
     std::atomic<int> poolVersion{1};
     int poolVersionEngine = 0;
     std::vector<float> kit;
@@ -199,7 +232,10 @@ private:
     double nextDecidedAt = -1.0;
     std::vector<float> resBuf;                 /* (sized in prepareToPlay: 60 s) */
     int resPos = 0, resLen = 0, prevN = 0;
-    std::vector<float> prevBlock;              /* the block before (mono): a pass that began in it */
+    std::vector<float> prevBlock;
+    std::vector<float> inMono;                 /* (sized in prepareToPlay) */
+    bool inLive = false;
+    int resSource = 0;              /* the block before (mono): a pass that began in it */
     double resLastInPat = -1.0;
     void timerCallback() override;             /* finishes a resampling (file, slot, track) */       /* the pattern start for which the chain/song already chose the next one */
     struct NoteOff { int left; juce::uint8 ch, note; };

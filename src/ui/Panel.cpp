@@ -543,7 +543,7 @@ struct Panel::Pad : juce::Component
     void setState(int s) { if (s != state) { state = s; repaint(); } }
     void mouseDown(const juce::MouseEvent &e) override
     {
-        if (e.mods.isPopupMenu()) { if (panel.padMode == PM_SCENE) panel.sceneMuteMenu(index); return; }
+        if (e.mods.isPopupMenu()) { if (panel.padMode == PM_SCENE) panel.sceneMuteMenu(index); else if (panel.padMode == PM_CHRO) panel.scaleMenu(); return; }
         const float rel = 1.0f - (float)e.y / (float)getHeight();
         downY = e.getScreenY();
         panel.mouseClick = true;   /* (AUDITION off: the click only selects) */
@@ -1501,8 +1501,12 @@ void Panel::padDown(int i, float vel, const juce::ModifierKeys &m)
         } else proc.mutes.store(proc.mutes.load() ^ (1u << i));
         return;
     case PM_CHRO:
-        proc.hit(sel(), vel, i - 5);
-        if (stepRec) stepRecWrite(sel(), vel, i - 5);
+    {
+        const int nt = padNoteFor(i, proc.padScale.load(), proc.padFold.load());
+        if (nt == -999) return;   /* outside the scale: silent */
+        proc.hit(sel(), vel, nt);
+        if (stepRec) stepRecWrite(sel(), vel, nt);
+    }
         return;
     case PM_SCENE:
         if (func(m)) { proc.sceneOn.store(proc.sceneOn.load() == i ? -1 : i); funcLatch = false; }
@@ -1575,10 +1579,15 @@ void Panel::modeMenu(int i)
     if (i == 1) {
         m.addSectionHeader(juce::String("SOUND - ") + TR_SHORT[t]);
         m.addItem(1, "Save this track's sound to the pool");
-        juce::PopupMenu ld;
+        juce::PopupMenu ld, rn;
         for (int k = 0; k < NPOOL; ++k)
-            if (proc.poolSound(k).used) ld.addItem(100 + k, juce::String(k + 1).paddedLeft('0', 3) + "  " + MACH_NAME[proc.poolSound(k).mach]);
+            if (proc.poolSound(k).used) {
+                const juce::String nm = proc.poolName[k].isNotEmpty() ? proc.poolName[k] : juce::String(MACH_NAME[proc.poolSound(k).mach]);
+                ld.addItem(100 + k, juce::String(k + 1).paddedLeft('0', 3) + "  " + nm);
+                rn.addItem(700 + k, juce::String(k + 1).paddedLeft('0', 3) + "  " + nm);
+            }
         m.addSubMenu("Load a sound from the pool", ld, ld.getNumItems() > 0);
+        m.addSubMenu("Name a pool sound", rn, rn.getNumItems() > 0);
         m.addItem(2, "Clear the track's sound (its defaults)");
     } else if (i == 2) {
         m.addSectionHeader(juce::String("TRACK - ") + TR_SHORT[t]);
@@ -1615,13 +1624,21 @@ void Panel::modeMenu(int i)
             ps.mach = proc.machineOf(t);
             for (int q = 0; q < NTP; ++q) ps.v[q] = proc.value(pidx(t, q));
             for (int k = 0; k < NPOOL; ++k)
-                if (!proc.poolSound(k).used) { proc.setPoolSound(k, ps); message("SOUND SAVED", "POOL " + juce::String(k + 1)); return; }
+                if (!proc.poolSound(k).used) {
+                    proc.setPoolSound(k, ps);
+                    proc.poolName[k].clear();
+                    message("SOUND SAVED", "POOL " + juce::String(k + 1));
+                    askName(k);
+                    return;
+                }
             message("THE POOL IS FULL");
         } else if (r >= 100 && r < 100 + NPOOL) {
             const PoolSound ps = proc.poolSound(r - 100);
             proc.setMachine(t, ps.mach);
             for (int q = 0; q < NTP; ++q) if (q != TP_MACH) proc.setValue(pidx(t, q), ps.v[q]);
             message("SOUND LOADED", juce::String(TR_SHORT[t]));
+        } else if (r >= 700 && r < 700 + NPOOL) {
+            askName(r - 700);
         } else if (r == 2) {
             for (int q = 0; q < NTP; ++q) if (q != TP_MACH) proc.setValue(pidx(t, q), params()[(size_t)pidx(t, q)].def);
             message("SOUND CLEARED", juce::String(TR_SHORT[t]));
@@ -1654,7 +1671,11 @@ void Panel::songMenu()
         rm.addItem(b + 4, "Insert " + patLabel(cur) + " before it", sg.rows.size() < 99);
         rm.addItem(b + 5, "Play " + patLabel(cur) + " here instead");
         rm.addItem(b + 6, "Delete the row");
-        m.addSubMenu(juce::String(r + 1).paddedLeft('0', 2) + "  " + patLabel(row.pat) + "  x" + juce::String(row.reps), rm);
+        juce::PopupMenu lm;
+        lm.addItem(30000 + r * 300, "The whole pattern", true, row.len == 0);
+        for (int l : {4, 8, 12, 16, 20, 24, 28, 32, 48, 64}) lm.addItem(30000 + r * 300 + l, juce::String(l) + " steps", true, row.len == l);
+        rm.addSubMenu(row.len > 0 ? "Plays " + juce::String(row.len) + " steps" : juce::String("Plays the whole pattern"), lm);
+        m.addSubMenu(juce::String(r + 1).paddedLeft('0', 2) + "  " + patLabel(row.pat) + "  x" + juce::String(row.reps) + (row.len > 0 ? "  " + juce::String(row.len) + " st" : juce::String()), rm);
     }
     m.addSeparator();
     m.addItem(1, "Add " + patLabel(cur) + " at the end", sg.rows.size() < 99);
@@ -1667,6 +1688,11 @@ void Panel::songMenu()
         if (res == 1) rows.push_back({ cur, 1 });
         else if (res == 2) { proc.songMode.store(!proc.songMode.load()); return; }
         else if (res == 3) rows.clear();
+        else if (res >= 30000) {
+            const int r = (res - 30000) / 300, l = (res - 30000) % 300;
+            if (r < 0 || r >= (int)rows.size()) return;
+            rows[(size_t)r].len = l;
+        }
         else if (res >= 1000) {
             if (!s.edit((res - 1000) / 10, (res - 1000) % 10, cur)) return;
         }
@@ -1711,6 +1737,41 @@ void Panel::sceneMuteMenu(int sc)
         proc.sceneMute[sc].store(v);
         message("SCENE " + juce::String(sc + 1) + " MUTES", v == 0 ? juce::String("NONE") : juce::String(juce::countNumberOfBits(v)) + " TRACKS");
     });
+}
+
+/* KEYS: right click a pad - the scale on the pads, FOLD */
+void Panel::scaleMenu()
+{
+    juce::PopupMenu m;
+    m.addSectionHeader("KEYS - SCALE");
+    for (int k = 0; k < NPADSCALE; ++k) m.addItem(1 + k, PAD_SCALES[k].name, true, proc.padScale.load() == k);
+    m.addSeparator();
+    m.addItem(100, "Fold: only the scale's notes, one per pad", proc.padScale.load() != 0, proc.padFold.load());
+    m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this).withMousePosition(), [this](int r) {
+        if (r >= 1 && r <= NPADSCALE) proc.padScale.store(r - 1);
+        else if (r == 100) proc.padFold.store(!proc.padFold.load());
+        else return;
+        message("SCALE " + juce::String(PAD_SCALES[proc.padScale.load()].name).toUpperCase(), proc.padFold.load() ? "FOLD ON" : "FOLD OFF");
+    });
+}
+
+/* a pool sound's name: a small window with the name (a random one suggested), RANDOM for another, OK, Cancel.
+   The window deletes itself when it closes (the SAVE PRESET window once stayed open: never keep it). */
+void Panel::askName(int k, juce::String suggest)
+{
+    auto *w = new juce::AlertWindow("NAME THE SOUND", "Pool sound " + juce::String(k + 1) + ", up to 12 letters:", juce::MessageBoxIconType::NoIcon);
+    w->addTextEditor("name", suggest.isNotEmpty() ? suggest : proc.poolName[k].isNotEmpty() ? proc.poolName[k] : HzProcessor::randomName(), "Name");
+    w->addButton("OK", 1, juce::KeyPress(juce::KeyPress::returnKey));
+    w->addButton("RANDOM", 2);
+    w->addButton("Cancel", 0, juce::KeyPress(juce::KeyPress::escapeKey));
+    juce::Component::SafePointer<Panel> self(this);
+    w->enterModalState(true, juce::ModalCallbackFunction::create([self, w, k](int r) {
+        if (self == nullptr) return;
+        if (r == 2) { self->askName(k, HzProcessor::randomName()); return; }
+        if (r != 1) return;
+        self->proc.poolName[k] = w->getTextEditorContents("name").trim().toUpperCase().substring(0, 12);
+        self->message("SOUND NAMED", self->proc.poolName[k]);
+    }), true);
 }
 
 void Panel::paintLocks(int j)
@@ -1929,7 +1990,10 @@ void Panel::poll()
         }
         else if (padMode == PM_SCENE) st = proc.sceneOn.load() == i ? 2 : 1;
         else if (padMode == PM_PERF) st = proc.perfAmt[i].load() > 0.0f ? 2 : 1;
-        else if (padMode == PM_CHRO) st = 1;
+        else if (padMode == PM_CHRO) {   /* the root's pads lit, notes outside the scale dark */
+            const int nt = padNoteFor(i, proc.padScale.load(), proc.padFold.load());
+            st = nt == -999 ? 0 : (((nt % 12) + 12) % 12 == 0 ? 3 : 1);
+        }
         else if ((proc.mutes.load() >> i) & 1) st = 0;
         if (padMode != PM_SCENE && padMode != PM_PERF && proc.flashUntil[i].load() > now) st = 2;
         if (padMode == PM_PLAY && i == t && st == 1) st = 3;

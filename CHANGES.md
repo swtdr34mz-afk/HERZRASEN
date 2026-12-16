@@ -1,6 +1,14 @@
 # Changes
 
 ## Unreleased
+- New: sampling from the input. Switch on the side-chain input in the DAW (or pick the input in the standalone app), right click a track in SEQ, Sample the input: 4-64 steps from the pattern's next start become the track's sample.
+- Fix: resampling only worked in the first pass after pressing PLAY; it now catches any pass.
+- New: stereo samples play in stereo (the width beside the voice, with its envelope).
+- New: a song row can play only part of its pattern (FUNC + MACRO, a row, Plays ... steps).
+- New: LFO 1 can move a track's micro timing (right click the track).
+- New: scales on the pads in KEYS mode (right click a pad), with FOLD.
+- New: the compressor can listen to one track (PRESET menu) - a sidechain duck, e.g. the kick pumping the rest.
+- New: pool sounds have names; saving one suggests a random name.
 
 ## 1.0.20
 - Look: the Ko-fi cup has a rim now. <!-- no-announce -->

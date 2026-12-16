@@ -162,7 +162,7 @@ void Engine::prepare(float sampleRate)
     }
     rev.pre.assign((size_t)(sr * 0.55f), 0.0f);
     rev.preW = 0;
-    for (auto *b : {&bufDL, &bufDR, &bufRL, &bufRR, &bufML, &bufMR}) b->assign(MAXBLOCK, 0.0f);
+    for (auto *b : {&bufDL, &bufDR, &bufRL, &bufRR, &bufML, &bufMR, &bufKey}) b->assign(MAXBLOCK, 0.0f);
     cmpEnv = 0.0f; cmpGain = 1.0f; limGain = 1.0f;
     wasPlaying = false;
 }
@@ -253,7 +253,15 @@ void Engine::schedule(int n, const Transport &tr)
             const int i = stepIndex(t, k);
             const Step &s = ts.s[i];
             if (s.type == TRIG_NONE) continue;
-            double tm = (double)k * stepLen + (double)s.micro / 24.0 * stepLen;
+            /* (the LFO's push is taken once per step and kept, so a trig is never lost or doubled between blocks) */
+            float lm = 0.0f;
+            if (lfoMicro[t]) {
+                const int slot = (int)(((k % 4) + 4) % 4);
+                if (lmK[t][slot] != k) { lmK[t][slot] = k; lmV[t][slot] = lfoMicroVal[t]; }
+                lm = lmV[t][slot];
+            }
+            double tm = (double)k * stepLen + ((double)s.micro + 12.0 * (double)lm) / 24.0 * stepLen;
+            if (lm < 0.0f && !wasPlaying && k == startK[t] && tm < p0) tm = p0;   /* (the very first trig pulled early: it plays at the start) */
             if ((k & 1) && s.swing) tm += (swing - 0.5) * 2.0 * stepLen;
             if (tm >= p0 && tm < p1) {
                 evs.push_back({(int)((tm - p0) / bps), t, i, k, 1.0f, false});
@@ -537,8 +545,10 @@ void Engine::runLfos(int n, const Transport &tr)
     }
     for (int t = 0; t < NTR; ++t) {
         const int dst = choiceIndex(clamp01(tp(t, TP_L_DST) + lfo1Mod[t][3]), NLFODST + 1);
-        if (dst == 0) continue;
+        if (dst == 0 && !lfoMicro[t]) continue;
         const float m = one(t, TP_L_SPD, lfoPh[t], lfoRun[t], lfoVal[t], lfoHeld[t], lfoFade[t], t, lfo1Mod[t]);
+        lfoMicroVal[t] = lfoMicro[t] ? m : 0.0f;   /* LFO 1 on the micro timing: the trigs drift early and late with it */
+        if (dst == 0) continue;
         Voice &v = voice[voiceOf(t)];
         if (v.track == t) v.mod[dst - 1] += m;
     }
@@ -619,6 +629,7 @@ float Engine::voiceTick(Voice &v, const float *)
     VoiceCoef &b = v.vc;
     float x = v.synOn ? machineTick(v, b.k) : 0.0f;
     /* the sample layer */
+    v.sideNow = 0.0f;
     if (v.sOn && v.smp) {
         const auto &d = v.smp->d;
         const size_t n = d.size();
@@ -627,6 +638,8 @@ float Engine::voiceTick(Voice &v, const float *)
         float s = d[std::min(i0, n - 1)] * (1.0f - fr) + d[std::min(i0 + 1, n - 1)] * fr;
         if (b.sBits > 0.0f) s = std::round(s * b.sBits) / b.sBits;
         x += s * b.sLev;
+        const auto &sd = v.smp->side;
+        v.sideNow = sd.size() == n ? (sd[std::min(i0, n - 1)] * (1.0f - fr) + sd[std::min(i0 + 1, n - 1)] * fr) * b.sLev : 0.0f;
         v.spos += b.sRev2 ? -b.sRate : b.sRate;
         if (!b.sRev2 && v.spos >= b.sB) { if (b.sLoop) v.spos = b.sA; else v.sOn = false; }
         if (b.sRev2 && v.spos <= b.sA) { if (b.sLoop) v.spos = b.sB; else v.sOn = false; }
@@ -720,6 +733,7 @@ float Engine::voiceTick(Voice &v, const float *)
     v.clean = y * b.vol;   /* (without the hiss: what tells the voice it has gone quiet) */
     y += (v.noise() * b.hiss + v.xtalk * b.xtalk) * v.aenv;
     y *= b.vol;
+    v.sideOut = v.sideNow * v.aenv * b.vol;   /* the stereo sample's width, with the voice's envelope and level */
     v.t += v.dt;
     return y;
 }
@@ -769,6 +783,7 @@ void Engine::process(float *L, float *R, int n, const Transport &tr, float *cons
         if (any) idleSamples = 0;
         size_t ei = 0;
         std::fill(bufML.begin(), bufML.begin() + m, 0.0f);
+        std::fill(bufKey.begin(), bufKey.begin() + m, 0.0f);
         std::fill(bufMR.begin(), bufMR.begin() + m, 0.0f);
         std::fill(bufDL.begin(), bufDL.begin() + m, 0.0f);
         std::fill(bufRL.begin(), bufRL.begin() + m, 0.0f);
@@ -816,9 +831,11 @@ void Engine::process(float *L, float *R, int n, const Transport &tr, float *cons
                     } else v.tailOut = y;
                     if (v.tailFade <= 0.0f) v.tailOut = y;
                     const VoiceCoef &b = v.vc;
-                    const float l = y * b.panL, r = y * b.panR;
+                    const float sw = v.active ? v.sideOut : 0.0f;
+                    const float l = y * b.panL + sw, r = y * b.panR - sw;   /* (+ a stereo sample's side) */
                     if (vo[2 * oi]) { vo[2 * oi][i] += l; if (vo[2 * oi + 1]) vo[2 * oi + 1][i] += r; }
                     if (!vo[2 * oi] || outsAlsoMix) { bufML[(size_t)i] += l; bufMR[(size_t)i] += r; }
+                    if (v.track == cmpKey) bufKey[(size_t)i] += y;
                     bufDL[(size_t)i] += y * b.sDel;
                     bufRL[(size_t)i] += y * b.sRev;
                     peak[oi] = std::max(peak[oi], std::fabs(y));
@@ -971,7 +988,7 @@ void Engine::fxBlock(float *L, float *R, int n, double bpm)
             mR = (std::tanh(dg * (mR + sym)) - o0) * gc;
         }
         /* compressor (with its side-chain EQ) */
-        float sc = 0.5f * (mL + mR);
+        float sc = cmpKey >= 0 && cmpKey < NTR ? bufKey[(size_t)i] : 0.5f * (mL + mR);
         if (seq == 1) sc = (scState += scA * (sc - scState));
         else if (seq == 2 || seq == 3) { scState += scA * (sc - scState); sc -= scState; }
         const float lv = 20.0f * std::log10(std::fabs(sc) + 1.0e-9f);

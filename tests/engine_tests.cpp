@@ -120,6 +120,8 @@ int main()
         Song back = Song::parse(sg.toString(), 128);
         CHECK(back.toString() == "3:2,5:1,7:3", "song: saved and read back (%s)", back.toString().c_str());
         CHECK(Song::parse("999:0,x", 128).rows.size() == 2 && Song::parse("999:0", 128).rows[0].pat == 127, "song: bad text stays in range");
+        Song wl = Song::parse("3:2:8,5:1", 128);
+        CHECK(wl.rows.size() == 2 && wl.rows[0].len == 8 && wl.rows[1].len == 0 && wl.toString() == "3:2:8,5:1", "song: a row's length saved and read (%s)", wl.toString().c_str());
         Song none; CHECK(none.advance() == -1 && none.first() == -1, "song: empty song plays nothing");
         Song ed = Song::fromPicks({ 3, 3, 5, 7 });          /* 3:2, 5:1, 7:1 */
         ed.edit(0, Song::E_MORE, 0); ed.edit(1, Song::E_LESS, 0); ed.edit(2, Song::E_UP, 0); ed.edit(0, Song::E_INSERT, 9);
@@ -228,6 +230,53 @@ int main()
         };
         const float a = level(false), g = level(true), p0 = plain();
         CHECK(a > p0 && g < p0 && g > 0.01f, "accent %.3f > plain %.3f > ghost %.3f", a, p0, g);
+    }
+    /* COMPRESSOR KEY: keyed by a silent track it does not squash; keyed by the playing kick it does */
+    {
+        auto level = [&](int key) {
+            auto e = fresh(SR);
+            shortKit(*e);
+            for (int s : {0, 4, 8, 12}) e->pat.t[T_BD].s[s].type = TRIG_NOTE;
+            e->setParam(gidx(G_CMP_THR), 0.0f); e->setParam(gidx(G_CMP_MIX), 1.0f); e->setParam(gidx(G_CMP_RAT), 1.0f);
+            e->setParam(gidx(G_CMP_MUP), 0.0f);
+            e->cmpKey = key;
+            const Out o = run(*e, SR, 1.0f, tr);
+            return rms(o, SR, 0.0f, 1.0f);
+        };
+        const float mix = level(-1), kick = level(T_BD), silent = level(T_SD);
+        CHECK(silent > mix * 1.5f && std::fabs(kick - mix) < 0.25f * mix, "comp key: mix %.4f, kick %.4f, silent key %.4f", mix, kick, silent);
+    }
+    /* LFO -> MICRO TIMING: trigs move, none lost or doubled (a fast random LFO, full depth) */
+    {
+        auto e = fresh(SR);
+        shortKit(*e);
+        for (int s : {0, 4, 8, 12}) e->pat.t[T_BD].s[s].type = TRIG_NOTE;
+        e->setParam(pidx(T_BD, TP_L_WAV), choiceValue(W_RND, NWAV));
+        e->setParam(pidx(T_BD, TP_L_SPD), 1.0f); e->setParam(pidx(T_BD, TP_L_DEP), 1.0f);
+        e->lfoMicro[T_BD] = 1;
+        const Out o = run(*e, SR, 1.9f, tr);
+        CHECK(onsets(o, SR) == 4, "lfo micro: four trigs, %d hits", onsets(o, SR));
+    }
+    /* STEREO SAMPLES: a sample with a side plays wide (left and right differ); a mono one plays centred */
+    {
+        auto play = [&](bool stereo) {
+            auto e = fresh(SR);
+            shortKit(*e);
+            static SampleData sd;
+            sd = SampleData(); sd.rate = SR; sd.d.assign(9600, 0.0f);
+            for (int i = 0; i < 9600; ++i) sd.d[(size_t)i] = 0.4f * std::sin(i * 0.05f) * std::exp(-i / 3000.0f);
+            if (stereo) { sd.side.assign(9600, 0.0f); for (int i = 0; i < 9600; ++i) sd.side[(size_t)i] = 0.3f * std::sin(i * 0.031f) * std::exp(-i / 3000.0f); }
+            e->slot[NSLOT - 1].store(&sd);
+            e->setParam(pidx(T_SD, TP_S_SMP), choiceValue(NSLOT - 1, NSLOT));
+            e->setParam(pidx(T_SD, TP_S_LEV), 1.0f);
+            e->setParam(pidx(T_SD, TP_A_PAN), 0.5f);
+            e->pat.t[T_SD].s[0].type = TRIG_NOTE;
+            const Out o = run(*e, SR, 0.3f, tr);
+            double diff = 0; for (size_t i = 0; i < o.l.size(); ++i) diff += std::fabs(o.l[i] - o.r[i]);
+            return (float)(diff / (double)o.l.size());
+        };
+        const float st = play(true), mo = play(false);
+        CHECK(st > 0.002f && mo < 0.0005f, "stereo sample: L-R %.5f, mono %.5f", st, mo);
     }
     /* MIDI TRACKS: MIDI only - four notes out on its channel and note, no sound; BOTH - notes and sound */
     {

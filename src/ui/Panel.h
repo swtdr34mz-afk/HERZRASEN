@@ -28,6 +28,8 @@ public:
     void modeMenu(int i);           /* FUNC + a mode key: SOUND, TRACK, PATTERN, SONG */
     void songMenu();
     void sceneMuteMenu(int scene);
+    void scaleMenu();
+    void askName(int poolSound, juce::String suggest = {});   /* RANDOM opens it again with a new suggestion */
     static uint8_t lockPagesOf(const hz::TrackSeq &ts);
     uint8_t lockPages = 0;
     double lockPagesAt = 0.0, pageDownAt = 0.0;
