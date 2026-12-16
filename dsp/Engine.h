@@ -215,7 +215,11 @@ public:
        one process() call land in midiOut (pos: the sample in that call); the caller reads them and sets nMidiOut = 0. */
     enum { MIDI_OFF, MIDI_ONLY, MIDI_BOTH };
     uint8_t midiMode[NTR] = {};
-    uint8_t sliceAuto[NTR] = {};    /* 1: the slices sit on the sample's hits, not on a grid */
+    uint8_t sliceAuto[NTR] = {};
+    int loopPage = -1;              /* PAGE LOOP: only this page of 16 steps plays (-1: off) */
+    bool accentGhost = false;       /* ACCENT GHOST: accent trigs play softer and shorter instead (ghost notes) */
+    bool rndSlew = false;           /* the LFOs' RND wave glides from value to value instead of stepping */
+    int stepIndex(int track, long k) const;    /* 1: the slices sit on the sample's hits, not on a grid */
     uint8_t midiCh[NTR] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 };
     uint8_t midiNote[NTR] = { 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60 };
     struct MidiOut { int pos; uint8_t ch, note, vel; float lenSec; };
@@ -267,6 +271,7 @@ private:
     float fxLfoPh = 0.0f, fxLfoVal = 0.0f;
     uint32_t lfoSeed[2 * NTR + 1] = {};
     float lfoRnd[2 * NTR + 1] = {};
+    float lfoSm[2 * NTR + 1] = {};
     float lockNow[NTR][NLOCKABLE];          /* the last trig's locks per track (trigless locks change them) */
     /* the sequencer */
     uint32_t rnd = 0x9e3779b9u;

@@ -52,6 +52,7 @@ HzProcessor::HzProcessor()
     for (int p = 0; p < numParams(); ++p)
         params[(size_t)p] = apvts.getParameter(hz::params()[(size_t)p].id);
     for (int t = 0; t < NTR; ++t) { stepNow[t].store(-1); flashUntil[t].store(0); }
+    for (auto &m : sceneMute) m.store(0);
     for (auto &l : level) l.store(0.0f);
     for (auto &a : perfAmt) a.store(0.0f);
     for (auto &s : scene) for (auto &t : s) for (float &x : t) x = NaNf;
@@ -489,9 +490,14 @@ void HzProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuffe
             e.perfAdd[tr_][q] = add;
         }
     e.fill.store(fillHeld.load());
+    e.loopPage = loopPage.load();
+    e.accentGhost = accentGhost.load();
+    e.rndSlew = rndSlew.load();
     {
         const uint32_t so = solos.load();
-        e.muteMask.store(mutes.load() | (so != 0 ? ~so : 0u));
+        const int sc = sceneOn.load();
+        const uint32_t scm = sc >= 0 && sc < NSCENE ? sceneMute[sc].load() : 0u;
+        e.muteMask.store(mutes.load() | (scm & 0xfffu) | (so != 0 ? ~so : 0u));   /* a scene's mutes come on with it */
     }
     e.ccFilter = ccFilter;
     t.ppq -= patStartPpq;   /* (the engine counts from the pattern's start) */
@@ -865,6 +871,13 @@ juce::ValueTree HzProcessor::projectTree() const
     t.setProperty("mode", changeMode.load(), nullptr);
     t.setProperty("daw", dawMode.load(), nullptr);
     t.setProperty("multiMap", multiMap.load(), nullptr);
+    t.setProperty("accentGhost", accentGhost.load(), nullptr);
+    t.setProperty("rndSlew", rndSlew.load(), nullptr);
+    {
+        juce::StringArray sm;
+        for (int i = 0; i < NSCENE; ++i) sm.add(juce::String((int)sceneMute[i].load()));
+        t.setProperty("sceneMutes", sm.joinIntoString(","), nullptr);
+    }
     t.setProperty("ownTempo", ownTempo.load(), nullptr);
     if (auto *sep = apvts.getParameter("sep_outs")) t.setProperty("sep", sep->getValue(), nullptr);
     return t;
@@ -923,6 +936,12 @@ void HzProcessor::loadProject(const juce::ValueTree &t)
     changeMode.store((int)t.getProperty("mode", 0));
     dawMode.store((bool)t.getProperty("daw", false));
     multiMap.store((bool)t.getProperty("multiMap", false));
+    accentGhost.store((bool)t.getProperty("accentGhost", false));
+    rndSlew.store((bool)t.getProperty("rndSlew", false));
+    {
+        auto sm = juce::StringArray::fromTokens(t.getProperty("sceneMutes").toString(), ",", "");
+        for (int i = 0; i < NSCENE; ++i) sceneMute[i].store(i < sm.size() ? (uint32_t)sm[i].getIntValue() : 0u);
+    }
     ownTempo.store((bool)t.getProperty("ownTempo", false));
     if (auto *sep = apvts.getParameter("sep_outs")) sep->setValueNotifyingHost((float)(double)t.getProperty("sep", 0.0));
     ++patVersion;

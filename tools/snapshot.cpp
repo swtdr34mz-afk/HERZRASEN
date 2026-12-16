@@ -82,6 +82,15 @@ int main(int argc, char **argv)
         std::printf("multi map: %s (on %x, off %x)\n", ok ? "passed" : "FAILED", (unsigned)on, (unsigned)off);
         fails += ok ? 0 : 1;
     }
+    {   /* the page keys' lock lights: a filter lock and an LFO lock light FILTER and LFO only */
+        hz::TrackSeq ts;
+        ts.s[3].setLock(hz::TP_F_FRQ, 0.3f);
+        ts.s[9].setLock(hz::TP_M_DEP, 0.7f);
+        const auto m = hzui::Panel::lockPagesOf(ts);
+        const bool ok = m == ((1u << 3) | (1u << 5));
+        std::printf("lock pages: %s (%x)\n", ok ? "passed" : "FAILED", (unsigned)m);
+        fails += ok ? 0 : 1;
+    }
     /* the state: out and back in, the same */
     {
         juce::MemoryBlock mb;
@@ -89,16 +98,19 @@ int main(int argc, char **argv)
         proc.solos.store(0b1000u);
         proc.sliceAuto[3].store(1);  /* and a track's transient slicing, the multi map */
         proc.multiMap.store(true);
+        proc.accentGhost.store(true); proc.rndSlew.store(true); proc.sceneMute[2].store(0b10010u);
         proc.getStateInformation(mb);
         HzProcessor b;
         b.setStateInformation(mb.getData(), (int)mb.getSize());
         const bool same = !b.patternEmpty(0) && std::fabs(b.value(hz::gidx(hz::G_TEMPO)) - proc.value(hz::gidx(hz::G_TEMPO))) < 1e-4f
                           && b.mutes.load() == 0b101u && b.solos.load() == 0b1000u
-                          && b.sliceAuto[3].load() == 1 && b.sliceAuto[2].load() == 0 && b.multiMap.load();
+                          && b.sliceAuto[3].load() == 1 && b.sliceAuto[2].load() == 0 && b.multiMap.load()
+                          && b.accentGhost.load() && b.rndSlew.load() && b.sceneMute[2].load() == 0b10010u && b.sceneMute[1].load() == 0u;
         proc.mutes.store(0);
         proc.solos.store(0);
         proc.sliceAuto[3].store(0);
         proc.multiMap.store(false);
+        proc.accentGhost.store(false); proc.rndSlew.store(false); proc.sceneMute[2].store(0);
         std::printf("state round trip: %s\n", same ? "passed" : "FAILED");
         fails += same ? 0 : 1;
     }

@@ -186,6 +186,17 @@ void Engine::setMachine(int track, int machine)
 
 /* ---------- the sequencer ---------- */
 
+/* the step a tick plays: the track's steps in turn, or with PAGE LOOP only those of the looped page */
+int Engine::stepIndex(int track, long k) const
+{
+    const int len = std::max<int>(1, pat.t[track].length);
+    if (loopPage >= 0 && loopPage * 16 < len) {
+        const int n = std::min(16, len - loopPage * 16);
+        return loopPage * 16 + (int)(((k % n) + n) % n);
+    }
+    return (int)(((k % len) + len) % len);
+}
+
 bool Engine::condTrue(int track, const Step &s, long k)
 {
     const int len = std::max<int>(1, pat.t[track].length);
@@ -236,10 +247,10 @@ void Engine::schedule(int n, const Transport &tr)
             rtOk[t] = false;
         }
         const long kNow = (long)std::floor(p0 / stepLen + 1.0e-9);
-        stepNow[t].store((int)(((kNow % len) + len) % len));
+        stepNow[t].store(stepIndex(t, kNow));
         const long ka = (long)std::floor(p0 / stepLen) - 2, kb = (long)std::floor(p1 / stepLen) + 1;
         for (long k = ka; k <= kb; ++k) {
-            const int i = (int)(((k % len) + len) % len);
+            const int i = stepIndex(t, k);
             const Step &s = ts.s[i];
             if (s.type == TRIG_NONE) continue;
             double tm = (double)k * stepLen + (double)s.micro / 24.0 * stepLen;
@@ -289,7 +300,7 @@ void Engine::fire(int track, int stepI, long k, float curve, bool retrig)
     }
     float vel = s.vel == 255 ? tp(track, TP_T_VEL) : (float)s.vel / 127.0f;
     if (retrig) vel *= curve;   /* the retrig run's velocity curve */
-    if (s.accent) vel *= 1.0f + gp(G_ACCENT) * 0.6f;
+    if (s.accent) vel *= accentGhost ? 1.0f - gp(G_ACCENT) * 0.75f : 1.0f + gp(G_ACCENT) * 0.6f;
     const int note = s.note == 127 ? (int)std::lround((tp(track, TP_T_NOTE) - 0.5f) * 48.0f) : (int)s.note;
     const float lenIdx = s.len == 255 ? tp(track, TP_T_LEN) : (float)s.len / 127.0f;
     const double stepLen = 0.25 / SPEED_VALUES[std::min<int>(pat.t[track].speed, 6)];
@@ -366,7 +377,7 @@ void Engine::trigger(int track, float vel, int note, float lenSec, const Step *s
         for (const auto &l : s->lock) if (l.p < NLOCKABLE) v.lock[l.p] = l.v;
     std::memcpy(lockNow[track], v.lock, sizeof v.lock);
     v.vel = clamp01(vel) * (vel > 1.0f ? vel : 1.0f);
-    v.acc = s && s->accent ? gp(G_ACCENT) : 0.0f;
+    v.acc = s && s->accent ? (accentGhost ? -0.6f * gp(G_ACCENT) : gp(G_ACCENT)) : 0.0f;   /* (a ghost: shorter, cleaner) */
     v.pitch = std::exp2((float)note / 12.0f);
     v.gate = true;
     v.gateLeft = std::max(0.001f, lenSec);
@@ -495,7 +506,12 @@ void Engine::runLfos(int n, const Transport &tr)
             }
             if (mode == L_HLF && run && std::fabs(ph - K(5)) >= 0.5f) run = false;
         }
-        float w = lfoWave(choiceIndex(K(4), NWAV), ph, lfoRnd[seed], lfoSeed[seed], wrapped);
+        const int wav = choiceIndex(K(4), NWAV);
+        float w = lfoWave(wav, ph, lfoRnd[seed], lfoSeed[seed], wrapped);
+        if (wav == W_RND && rndSlew) {   /* RND with slew: glides to each new value within about a quarter cycle */
+            lfoSm[seed] += (w - lfoSm[seed]) * (1.0f - std::exp(-4.0f * (float)std::fabs(r * n / sr) * 4.0f));
+            w = lfoSm[seed];
+        }
         val = w;
         if (mode == L_HLD) w = held;
         /* FAD: + fades out, - fades in, over up to two bars after the trig */

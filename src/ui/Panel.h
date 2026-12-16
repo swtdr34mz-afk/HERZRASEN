@@ -26,7 +26,12 @@ public:
     void filesDropped(const juce::StringArray &files, int x, int y) override;
     void paintLocks(int stepKey);
     void modeMenu(int i);           /* FUNC + a mode key: SOUND, TRACK, PATTERN, SONG */
-    void songMenu();   /* a held step dragged over others: its locks painted onto them */
+    void songMenu();
+    void sceneMuteMenu(int scene);
+    static uint8_t lockPagesOf(const hz::TrackSeq &ts);
+    uint8_t lockPages = 0;
+    double lockPagesAt = 0.0, pageDownAt = 0.0;
+    Component *pgKey = nullptr;   /* a held step dragged over others: its locks painted onto them */
     static constexpr int W = 1600, H = 910;
     explicit Panel(HzProcessor &);
     ~Panel() override;
