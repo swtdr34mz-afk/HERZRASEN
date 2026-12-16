@@ -541,6 +541,9 @@ void HzProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuffe
                     s.type = TRIG_NOTE;
                     s.vel = (uint8_t)juce::jlimit(1, 127, (int)(h.vel * 127.0f));
                     s.micro = (int8_t)micro;
+                    /* the trig's condition: FILL while FILL is on (as the hardware does), else the one chosen */
+                    const auto rc = e.fill.load() ? RecCond{ hz::C_FILL, 0, 0, "" } : REC_CONDS[(size_t)juce::jlimit(0, NREC_COND - 1, recCond.load())];
+                    s.cond = rc.c; s.condA = rc.a; s.condB = rc.b;
                     ++patVersion;
                 }
             }
@@ -865,6 +868,7 @@ juce::ValueTree HzProcessor::projectTree() const
     t.setProperty("mode", changeMode.load(), nullptr);
     t.setProperty("daw", dawMode.load(), nullptr);
     t.setProperty("multiMap", multiMap.load(), nullptr);
+    t.setProperty("recCond", recCond.load(), nullptr);
     t.setProperty("ownTempo", ownTempo.load(), nullptr);
     if (auto *sep = apvts.getParameter("sep_outs")) t.setProperty("sep", sep->getValue(), nullptr);
     return t;
@@ -923,6 +927,7 @@ void HzProcessor::loadProject(const juce::ValueTree &t)
     changeMode.store((int)t.getProperty("mode", 0));
     dawMode.store((bool)t.getProperty("daw", false));
     multiMap.store((bool)t.getProperty("multiMap", false));
+    recCond.store(juce::jlimit(0, NREC_COND - 1, (int)t.getProperty("recCond", 0)));
     ownTempo.store((bool)t.getProperty("ownTempo", false));
     if (auto *sep = apvts.getParameter("sep_outs")) sep->setValueNotifyingHost((float)(double)t.getProperty("sep", 0.0));
     ++patVersion;
