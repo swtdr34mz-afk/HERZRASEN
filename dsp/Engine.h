@@ -92,7 +92,12 @@ struct SampleData {
     std::vector<float> d;
     float rate = 48000.0f;
     std::string name;
+    std::vector<float> onsets;      /* the hits found in it (0..1, the first at 0): the TRANSIENT slices */
 };
+/* finds the hits in a sample (a jump in its loudness, at least 40 ms apart, at most 64) into its onsets */
+void findOnsets(SampleData &s);
+/* the slice that plays (start, end 0..1): slc 1-6 = 2-64 slices on a grid, or on the sample's hits (onAuto); slc 0 leaves a, b */
+void sliceBounds(const SampleData *s, bool onHits, int slc, int sel, float &a, float &b);
 /* the built-in samples (made by the engine, none of anybody else's): their names */
 extern const char *const BUILTIN_NAME[NBUILTIN];
 void makeBuiltin(int i, SampleData &out);
@@ -210,6 +215,7 @@ public:
        one process() call land in midiOut (pos: the sample in that call); the caller reads them and sets nMidiOut = 0. */
     enum { MIDI_OFF, MIDI_ONLY, MIDI_BOTH };
     uint8_t midiMode[NTR] = {};
+    uint8_t sliceAuto[NTR] = {};    /* 1: the slices sit on the sample's hits, not on a grid */
     uint8_t midiCh[NTR] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 };
     uint8_t midiNote[NTR] = { 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60 };
     struct MidiOut { int pos; uint8_t ch, note, vel; float lenSec; };
@@ -282,6 +288,7 @@ private:
     float tp(int track, int p) const { return param[(size_t)pidx(track, p)]; }
     float gp(int g) const { return param[(size_t)gidx(g)]; }
     float eff(const Voice &v, int p) const;  /* lock or knob, plus the LFO */
+    void sliceRange(const Voice &v, float &a, float &b) const;
     void runLfos(int n, const Transport &tr);
     void voiceBlock(Voice &v);
     float voiceTick(Voice &v, const float *k);

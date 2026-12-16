@@ -1,6 +1,8 @@
 # Changes
 
 ## Unreleased
+- New: sample chains. Drop several sound files on a pad at once: one sample, one slice per sound, SLI picks which one plays.
+- New: transient slicing. Right click a track, Slices: Transient - the slices sit on the hits in the sample instead of an equal grid.
 
 ## 1.0.14
 - New: MIDI TRACKS. Right click a track (SEQ or SOUND): MIDI out on its own channel and root note, instead of or together with its sound - drive an external synth or another plugin from the sequencer.

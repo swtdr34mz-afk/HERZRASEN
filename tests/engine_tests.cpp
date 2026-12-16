@@ -67,6 +67,38 @@ static void shortKit(Engine &e)
 
 int main()
 {
+    {   /* TRANSIENT slicing: four hits in a quiet second are found where they are; the slices sit on them */
+        SampleData sd;
+        sd.rate = 48000.0f;
+        sd.d.assign(48000, 0.0f);
+        uint32_t r = 1;
+        for (auto &x : sd.d) { r = r * 1664525u + 1013904223u; x = 0.001f * ((float)(r >> 9) / 4194304.0f - 1.0f); }
+        const int at[4] = { 4800, 16800, 28800, 40800 };
+        for (int h : at)
+            for (int k = 0; k < 6000; ++k) sd.d[(size_t)(h + k)] += 0.8f * std::exp(-k / 900.0f) * std::sin(k * 0.3f);
+        findOnsets(sd);
+        CHECK(sd.onsets.size() == 5, "transient: start + 4 hits (%d)", (int)sd.onsets.size());
+        for (int i = 0; i < 4 && i + 1 < (int)sd.onsets.size(); ++i) {
+            const float pos = sd.onsets[(size_t)i + 1] * 47999.0f;
+            CHECK(pos <= at[i] + 2 && pos >= at[i] - 200, "transient: hit %d at %d (found %.0f)", i, at[i], pos);
+        }
+        float a = 0.0f, b = 1.0f;
+        sliceBounds(&sd, true, 3, 2, a, b);
+        CHECK(std::fabs(a - sd.onsets[2]) < 1e-6f && std::fabs(b - sd.onsets[3]) < 1e-6f, "transient: SLI 3 plays from hit 2 to hit 3");
+        sliceBounds(&sd, true, 3, 6, a, b);   /* 8 asked, 5 there: wraps */
+        CHECK(std::fabs(a - sd.onsets[1]) < 1e-6f, "transient: SLI past the last hit wraps");
+        sliceBounds(&sd, true, 3, 4, a, b);
+        CHECK(std::fabs(b - 1.0f) < 1e-6f, "transient: the last slice runs to the end");
+        sliceBounds(&sd, false, 2, 1, a, b);
+        CHECK(std::fabs(a - 0.25f) < 1e-6f && std::fabs(b - 0.5f) < 1e-6f, "grid: SLC 4, SLI 2 = 1/4..1/2");
+        SampleData quiet; quiet.rate = 48000.0f; quiet.d.assign(24000, 0.0f);
+        for (auto &x : quiet.d) { r = r * 1664525u + 1013904223u; x = 0.3f * ((float)(r >> 9) / 4194304.0f - 1.0f); }
+        findOnsets(quiet);
+        CHECK(quiet.onsets.size() == 1, "transient: steady noise has no hits (%d)", (int)quiet.onsets.size());
+        float qa = 0.0f, qb = 1.0f;
+        sliceBounds(&quiet, true, 2, 1, qa, qb);
+        CHECK(std::fabs(qa - 0.25f) < 1e-6f, "transient: no hits found -> back to the grid");
+    }
     {   /* SONG MODE: rows in turn with their repeats, from the top again; picks become rows; saved and read back */
         Song sg = Song::fromPicks({ 3, 3, 5, 7, 7, 7 });
         CHECK(sg.rows.size() == 3 && sg.rows[0].reps == 2 && sg.rows[2].reps == 3, "song: picks -> rows");

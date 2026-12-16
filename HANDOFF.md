@@ -1,5 +1,11 @@
 # HANDOFF - HERZRASEN (in the spirit of the Analog Rytm MKII)
 
+## Stand (16.12.2026) – Etappe 2, Teil 4
+- Resampling (PR #19) gemergt. MIDI-Spuren sind seit 1.0.13 drin, ihre Notiz geht mit dem nächsten Release raus.
+- PR #21: TRANSIENT-Slicing (Rechtsklick Spur → Slices: Grid / Transient; `findOnsets` beim Laden jedes Samples, `sliceBounds` in dsp/Engine.cpp, gespeichert als `sliceAuto`) + SAMPLE CHAINS (mehrere Dateien auf ein Pad ziehen → `makeChain`, WAV in Documents/HERZRASEN/Chains, SLC passend). Tests: engine_tests (Treffer, Slice-Grenzen), snapshot (Chain, State).
+- Noch offen Etappe 2: Multi-Map, fehlende Trig-Bedingungen prüfen, Song-Zeile im OLED + Song bearbeiten, Homepage-Manual (content.py) um SONG, MIDI TRACKS, RESAMPLING, TRANSIENT, CHAINS ergänzen.
+- Nächster Schritt: Homepage-Manual nachziehen, dann Multi-Map.
+
 ## Stand (15.12.2026) – Etappe 2
 - SONG MODE: PR #17 gemergt (Listen-Taste nimmt Song auf, Klick an/aus, FUNC = neu; Logik dsp/Song.h, Tests in engine_tests). Chain-Fix: gleiche Patterns hintereinander.
 - MIDI-SPUREN + RESAMPLING: PR #19 (Resampling: SEQ → Rechtsklick Spur → Resample, nächster Durchlauf der Summe wird WAV in Documents/HERZRASEN/Resampled + Sample der Spur, Test in tools/snapshot.cpp; MIDI: Rechtsklick auf Spur in SEQ/SOUND → MIDI out Off / MIDI only / MIDI + Sound, Kanal, Grundton; Engine `midiOut`, Processor Note-on/off, Plugin hat MIDI-Ausgang).
