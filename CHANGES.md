@@ -1,6 +1,8 @@
 # Changes
 
 ## Unreleased
+
+## 1.0.17
 - New: edit the song (FUNC + MACRO): repeats, move, insert, replace or delete a row, add the pattern at the end. In SONG MODE the display shows the row (S03/07).
 
 ## 1.0.16
