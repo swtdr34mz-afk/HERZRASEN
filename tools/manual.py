@@ -53,6 +53,7 @@ MAN = [
  ('R', "SYNTH", "The machine's own knobs. The machine itself: STEP page, MCH."),
  ('R', "SAMPLE", "A sample under the machine: 16 built-in ones, or YES on this page loads a WAV/AIFF/FLAC into the next free slot. BR bit reduction, STA/END (END before STA plays it backwards), LOP loop."),
  ('R', "SAMPLE 2", "A second sample (SM2, TU2, ST2, LV2), sample-rate reduction (SRR), slicing: SLC cuts the sample into 2-64 slices, SLI picks one - lock SLI per step to play a loop chopped up."),
+ ('R', "MULTI MAP", "PRESET menu, Multi map: MIDI channel 1-12 plays track 1-12 over the whole keyboard, C3 at the track's own pitch. Play the bass tom as a bassline from a keyboard, the snare as a melody. Channels 13-16 keep the normal drum map."),
  ('R', "SAMPLE CHAINS", "Drop several sound files at once on a pad: they become one sample, each in a slice of its own (Documents/HERZRASEN/Chains), SLC is set to fit. Lock SLI per step to play a different sound on every step from one track."),
  ('R', "SLICES: TRANSIENT", "Right click a track (SEQ or SOUND), Slices: Transient. The slices then sit on the hits in the sample instead of an equal grid - a drum loop falls apart into its kick, snare and hats. SLC sets how many of them at most, SLI picks one."),
  ('R', "FILTER / FILTER 2", "The multimode filter and its envelope (the envelope follows the trig's LENGTH). FILTER 2: a clean high-pass and low-pass (BWH, BWL) before or after it (BWP)."),

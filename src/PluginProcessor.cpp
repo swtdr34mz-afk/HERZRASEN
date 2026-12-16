@@ -359,6 +359,11 @@ void HzProcessor::handleMidi(const juce::MidiMessage &m)
     }
     if (!m.isNoteOn()) return;
     const int note = m.getNoteNumber();
+    if (multiMap.load() && m.getChannel() >= 1 && m.getChannel() <= NTR) {
+        /* MULTI MAP: channel N plays track N over the whole keyboard, C3 (60) at its own pitch */
+        engine->hit(m.getChannel() - 1, (float)m.getVelocity() / 127.0f, juce::jlimit(-48, 48, note - 60));
+        return;
+    }
     /* the General MIDI drum map (and its neighbours), and from note 60 up the selected track played chromatically */
     for (int t = 0; t < NTR; ++t) {
         bool match = note == TR_NOTE[t] || (t == T_BD && note == 35) || (t == T_SD && note == 40) ||
@@ -850,6 +855,7 @@ juce::ValueTree HzProcessor::projectTree() const
     t.setProperty("pat", curPat.load(), nullptr);
     t.setProperty("mode", changeMode.load(), nullptr);
     t.setProperty("daw", dawMode.load(), nullptr);
+    t.setProperty("multiMap", multiMap.load(), nullptr);
     t.setProperty("ownTempo", ownTempo.load(), nullptr);
     if (auto *sep = apvts.getParameter("sep_outs")) t.setProperty("sep", sep->getValue(), nullptr);
     return t;
@@ -906,6 +912,7 @@ void HzProcessor::loadProject(const juce::ValueTree &t)
     curPat.store(juce::jlimit(0, NPAT - 1, (int)t.getProperty("pat", 0)));
     changeMode.store((int)t.getProperty("mode", 0));
     dawMode.store((bool)t.getProperty("daw", false));
+    multiMap.store((bool)t.getProperty("multiMap", false));
     ownTempo.store((bool)t.getProperty("ownTempo", false));
     if (auto *sep = apvts.getParameter("sep_outs")) sep->setValueNotifyingHost((float)(double)t.getProperty("sep", 0.0));
     ++patVersion;

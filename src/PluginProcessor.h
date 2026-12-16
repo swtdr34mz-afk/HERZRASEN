@@ -137,6 +137,7 @@ public:
     bool playing() const { return hostPlaying.load() || internalPlay.load(); }
     std::atomic<bool> internalPlay{false}, hostPlaying{false};
     std::atomic<bool> ownTempo{false};              /* TAP or the TEMPO knob was used: its own tempo while the host is stopped (FUNC + TAP: the host's again) */
+    std::atomic<bool> multiMap{false};              /* MULTI MAP: MIDI channel 1-12 plays track 1-12, chromatic */
     std::atomic<bool> dawMode{false};               /* DAW: the sequencer quiet, MIDI notes play the tracks */
     std::atomic<int> uiView{0};                     /* the open view: 0 PANEL, 1 SEQ, 2 SOUND (kept with the song) */
     std::atomic<bool> liveRec{false};               /* REC + PLAY: pads played go into the pattern */

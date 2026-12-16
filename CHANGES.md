@@ -1,6 +1,7 @@
 # Changes
 
 ## Unreleased
+- New: multi map (PRESET menu). MIDI channel 1-12 plays track 1-12 chromatically over the whole keyboard, C3 at its own pitch.
 
 ## 1.0.15
 - New: sample chains. Drop several sound files on a pad at once: one sample, one slice per sound, SLI picks which one plays.
