@@ -1,6 +1,8 @@
 # Changes
 
 ## Unreleased
+
+## 1.0.16
 - New: multi map (PRESET menu). MIDI channel 1-12 plays track 1-12 chromatically over the whole keyboard, C3 at its own pitch.
 
 ## 1.0.15
