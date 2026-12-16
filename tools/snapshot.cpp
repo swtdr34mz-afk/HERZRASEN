@@ -63,6 +63,25 @@ int main(int argc, char **argv)
         fails += ok ? 0 : 1;
         made.deleteFile();
     }
+    {   /* LIVE RECORDING: a pad hit while it records lands with the chosen condition; with FILL on, with FILL */
+        auto countCond = [&](int t, uint8_t c) { int k = 0; for (const auto &st : proc.current().t[t].s) if (st.type == hz::TRIG_NOTE && st.cond == c) ++k; return k; };
+        proc.editCurrent([](hz::Pattern &p) { p.t[7] = hz::TrackSeq(); p.t[8] = hz::TrackSeq(); }, "TEST");
+        proc.liveRec.store(true);
+        proc.recCond.store(3);                       /* 1:2 */
+        proc.hit(7, 0.9f, 0);
+        for (int k = 0; k < 4; ++k) proc.processBlock(buf, midi);
+        proc.fillHeld.store(true);
+        proc.hit(8, 0.9f, 0);
+        for (int k = 0; k < 4; ++k) proc.processBlock(buf, midi);
+        proc.fillHeld.store(false);
+        for (int k = 0; k < 2; ++k) proc.processBlock(buf, midi);
+        proc.liveRec.store(false);
+        proc.recCond.store(0);
+        const int ab = countCond(7, hz::C_AB), fl = countCond(8, hz::C_FILL);
+        const bool ok = ab == 1 && fl == 1;
+        std::printf("live recording condition: %s (1:2 %d, FILL %d)\n", ok ? "passed" : "FAILED", ab, fl);
+        fails += ok ? 0 : 1;
+    }
     {   /* MULTI MAP: channel 5 plays track 5 (and only it); off: the same note plays the selected track */
         proc.setInternalPlay(false);
         for (int k = 0; k < 40; ++k) proc.processBlock(buf, midi);

@@ -1,6 +1,7 @@
 # Changes
 
 ## Unreleased
+- New: live recording with trig conditions (FUNC + SCENE, Live recording: condition). With FILL held, recorded trigs get FILL.
 
 ## 1.0.17
 - New: edit the song (FUNC + MACRO): repeats, move, insert, replace or delete a row, add the pattern at the end. In SONG MODE the display shows the row (S03/07).
