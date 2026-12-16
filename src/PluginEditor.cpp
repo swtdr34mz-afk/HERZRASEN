@@ -108,6 +108,7 @@ void Bar::presetMenu()
     auto *so = proc.separateOuts();
     m.addItem(10002, "Separate outs (routed channels leave the stereo mix)", true, so != nullptr && so->getValue() >= 0.5f);
     m.addItem(10003, "DAW mode (the sequencer stays quiet, the DAW plays the notes)", true, proc.dawMode.load());
+    m.addItem(10004, "Multi map (MIDI channel 1-12 plays track 1-12 over the keyboard, C3 = its pitch)", true, proc.multiMap.load());
     m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this).withTargetScreenArea(localAreaToGlobal(box(B_PRESET).toNearestInt())),
                     [this](int r) {
                         if (r == 10000) {
@@ -122,6 +123,8 @@ void Bar::presetMenu()
                         }
                         else if (r == 10003)
                             proc.dawMode = !proc.dawMode.load();
+                        else if (r == 10004)
+                            proc.multiMap = !proc.multiMap.load();
                         else if (r >= 1)
                             proc.setCurrentProgram(r - 1);
                         timerCallback();

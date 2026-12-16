@@ -63,21 +63,42 @@ int main(int argc, char **argv)
         fails += ok ? 0 : 1;
         made.deleteFile();
     }
+    {   /* MULTI MAP: channel 5 plays track 5 (and only it); off: the same note plays the selected track */
+        proc.setInternalPlay(false);
+        for (int k = 0; k < 40; ++k) proc.processBlock(buf, midi);
+        auto flashed = [&] { juce::uint32 m = 0; for (int t = 0; t < hz::NTR; ++t) if (proc.flashUntil[t].load() != 0) m |= 1u << t; return m; };
+        auto play = [&](bool on) {
+            for (int t = 0; t < hz::NTR; ++t) proc.flashUntil[t].store(0);
+            proc.multiMap.store(on);
+            juce::MidiBuffer mb;
+            mb.addEvent(juce::MidiMessage::noteOn(5, 64, (juce::uint8)100), 0);
+            proc.processBlock(buf, mb);
+            return flashed();
+        };
+        proc.selTrack.store(0);
+        const juce::uint32 on = play(true), off = play(false);
+        proc.multiMap.store(false);
+        const bool ok = on == (1u << 4) && off == 1u;
+        std::printf("multi map: %s (on %x, off %x)\n", ok ? "passed" : "FAILED", (unsigned)on, (unsigned)off);
+        fails += ok ? 0 : 1;
+    }
     /* the state: out and back in, the same */
     {
         juce::MemoryBlock mb;
         proc.mutes.store(0b101u);   /* the mutes and solos travel with the project */
         proc.solos.store(0b1000u);
-        proc.sliceAuto[3].store(1);  /* and a track's transient slicing */
+        proc.sliceAuto[3].store(1);  /* and a track's transient slicing, the multi map */
+        proc.multiMap.store(true);
         proc.getStateInformation(mb);
         HzProcessor b;
         b.setStateInformation(mb.getData(), (int)mb.getSize());
         const bool same = !b.patternEmpty(0) && std::fabs(b.value(hz::gidx(hz::G_TEMPO)) - proc.value(hz::gidx(hz::G_TEMPO))) < 1e-4f
                           && b.mutes.load() == 0b101u && b.solos.load() == 0b1000u
-                          && b.sliceAuto[3].load() == 1 && b.sliceAuto[2].load() == 0;
+                          && b.sliceAuto[3].load() == 1 && b.sliceAuto[2].load() == 0 && b.multiMap.load();
         proc.mutes.store(0);
         proc.solos.store(0);
         proc.sliceAuto[3].store(0);
+        proc.multiMap.store(false);
         std::printf("state round trip: %s\n", same ? "passed" : "FAILED");
         fails += same ? 0 : 1;
     }
