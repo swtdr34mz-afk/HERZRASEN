@@ -13,11 +13,11 @@
 #include "Engine.h"
 #include "../dsp/Song.h"
 
-class HzProcessor : public juce::AudioProcessor
+class HzProcessor : public juce::AudioProcessor, private juce::Timer
 {
 public:
     HzProcessor();
-    ~HzProcessor() override = default;
+    ~HzProcessor() override { stopTimer(); }
 
     void prepareToPlay(double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
@@ -91,6 +91,15 @@ public:
     std::atomic<bool> songMode{false};
     std::atomic<int> songRowNow{0};    /* for the display */
     void setSong(const Song &s);
+    /* RESAMPLING: the main out, one pass of the pattern (from its next start), becomes a WAV in
+       Documents/HERZRASEN/Resampled and the sample of a track (the slot's file is kept like a dropped one) */
+    bool armResample(int track);               /* false: not playing */
+    std::atomic<int> resampleState{0};         /* 0 idle, 1 waits for the pattern's start, 2 records, 3 done */
+    std::atomic<int> resampleTrack{0};
+    juce::String lastResample;                 /* (the message thread: the file it made) */
+    static juce::File resampleFolder();
+    int resampledLength() const { return resPos; }
+    float resampledPeak() const { float p = 0.0f; for (int i = 0; i < resPos; ++i) p = std::max(p, std::fabs(resBuf[(size_t)i])); return p; }
     /* MIDI TRACKS (per track: OFF / MIDI only / MIDI + sound, channel, root note); the panel writes, the engine
        copies them each block */
     std::array<std::atomic<int>, hz::NTR> midiMode{}, midiCh{}, midiNote{};
@@ -170,6 +179,11 @@ private:
     std::vector<float> kit;
     double internalPpq = 0.0, patStartPpq = 0.0;
     double nextDecidedAt = -1.0;
+    std::vector<float> resBuf;                 /* (sized in prepareToPlay: 60 s) */
+    int resPos = 0, resLen = 0, prevN = 0;
+    std::vector<float> prevBlock;              /* the block before (mono): a pass that began in it */
+    double resLastInPat = -1.0;
+    void timerCallback() override;             /* finishes a resampling (file, slot, track) */       /* the pattern start for which the chain/song already chose the next one */
     struct NoteOff { int left; juce::uint8 ch, note; };
     std::array<NoteOff, 512> offs{};   /* MIDI tracks: notes still to end (samples left) */
     int nOffs = 0;
