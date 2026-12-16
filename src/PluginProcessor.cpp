@@ -224,12 +224,21 @@ void HzProcessor::resetMidiTracks()
     for (int i = 0; i < NTR; ++i) { midiMode[(size_t)i].store(0); midiCh[(size_t)i].store(i + 1); midiNote[(size_t)i].store(60); }
 }
 
-void HzProcessor::setSong(const Song &sg)
+void HzProcessor::setSong(const Song &sg, bool keepPlace)
 {
     const juce::SpinLock::ScopedLockType l(lock);
+    const int row = song.row;
     song = sg;
     song.restart();
-    songRowNow.store(0);
+    if (keepPlace && !song.rows.empty()) song.row = juce::jlimit(0, (int)song.rows.size() - 1, row);
+    songRowNow.store(song.row);
+    songRows.store((int)song.rows.size());
+}
+
+Song HzProcessor::songCopy() const
+{
+    const juce::SpinLock::ScopedLockType l(lock);
+    return song;
 }
 
 int HzProcessor::patternSteps(const Pattern &p) const
@@ -887,6 +896,7 @@ void HzProcessor::loadProject(const juce::ValueTree &t)
         for (auto &s : juce::StringArray::fromTokens(t.getProperty("chain").toString(), ",", ""))
             if (s.isNotEmpty()) chain.push_back(juce::jlimit(0, NPAT - 1, s.getIntValue()));
         song = Song::parse(t.getProperty("song").toString().toStdString(), NPAT);
+        songRows.store((int)song.rows.size());
         songMode.store((bool)t.getProperty("songMode", false));
         resetMidiTracks();
         auto mt = juce::StringArray::fromTokens(t.getProperty("midiTracks").toString(), ",", "");

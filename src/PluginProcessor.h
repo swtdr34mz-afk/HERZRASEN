@@ -90,7 +90,9 @@ public:
     Song song;                         /* (the message thread changes it under lock) */
     std::atomic<bool> songMode{false};
     std::atomic<int> songRowNow{0};    /* for the display */
-    void setSong(const Song &s);
+    std::atomic<int> songRows{0};      /* (how many rows: the display) */
+    Song songCopy() const;             /* (a copy, under the lock: the menus) */
+    void setSong(const Song &s, bool keepPlace = false);   /* keepPlace: an edit, the song plays on where it is */
     /* RESAMPLING: the main out, one pass of the pattern (from its next start), becomes a WAV in
        Documents/HERZRASEN/Resampled and the sample of a track (the slot's file is kept like a dropped one) */
     bool armResample(int track);               /* false: not playing */
