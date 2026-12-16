@@ -110,6 +110,12 @@ void Bar::presetMenu()
     m.addItem(10003, "DAW mode (the sequencer stays quiet, the DAW plays the notes)", true, proc.dawMode.load());
     m.addItem(10005, "Accent as ghost notes (accent trigs softer and shorter)", true, proc.accentGhost.load());
     m.addItem(10006, "LFO random glides (slew on the RND wave)", true, proc.rndSlew.load());
+    {
+        juce::PopupMenu ck;
+        ck.addItem(10100, "The whole mix (as the hardware)", true, proc.cmpKey.load() < 0);
+        for (int t = 0; t < hz::NTR; ++t) ck.addItem(10101 + t, juce::String(hz::TR_SHORT[t]) + " (it ducks the rest)", true, proc.cmpKey.load() == t);
+        m.addSubMenu("Compressor listens to", ck);
+    }
     m.addItem(10004, "Multi map (MIDI channel 1-12 plays track 1-12 over the keyboard, C3 = its pitch)", true, proc.multiMap.load());
     m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this).withTargetScreenArea(localAreaToGlobal(box(B_PRESET).toNearestInt())),
                     [this](int r) {
@@ -131,6 +137,8 @@ void Bar::presetMenu()
                             proc.accentGhost = !proc.accentGhost.load();
                         else if (r == 10006)
                             proc.rndSlew = !proc.rndSlew.load();
+                        else if (r >= 10100 && r <= 10100 + hz::NTR)
+                            proc.cmpKey = r - 10101;
                         else if (r >= 1)
                             proc.setCurrentProgram(r - 1);
                         timerCallback();

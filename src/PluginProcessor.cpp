@@ -493,6 +493,7 @@ void HzProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuffe
     e.loopPage = loopPage.load();
     e.accentGhost = accentGhost.load();
     e.rndSlew = rndSlew.load();
+    e.cmpKey = cmpKey.load();
     {
         const uint32_t so = solos.load();
         const int sc = sceneOn.load();
@@ -841,6 +842,7 @@ juce::ValueTree HzProcessor::projectTree() const
                 juce::ValueTree c("S");
                 c.setProperty("i", i, nullptr);
                 c.setProperty("d", blob(&poolUi[i], sizeof(PoolSound)), nullptr);
+                if (poolName[i].isNotEmpty()) c.setProperty("n", poolName[i], nullptr);
                 pl.addChild(c, -1, nullptr);
             }
         t.addChild(pl, -1, nullptr);
@@ -873,6 +875,9 @@ juce::ValueTree HzProcessor::projectTree() const
     t.setProperty("multiMap", multiMap.load(), nullptr);
     t.setProperty("accentGhost", accentGhost.load(), nullptr);
     t.setProperty("rndSlew", rndSlew.load(), nullptr);
+    t.setProperty("cmpKey", cmpKey.load(), nullptr);
+    t.setProperty("padScale", padScale.load(), nullptr);
+    t.setProperty("padFold", padFold.load(), nullptr);
     {
         juce::StringArray sm;
         for (int i = 0; i < NSCENE; ++i) sm.add(juce::String((int)sceneMute[i].load()));
@@ -903,8 +908,12 @@ void HzProcessor::loadProject(const juce::ValueTree &t)
                 variants[juce::jlimit(0, NPAT - 1, (int)c.getProperty("i"))][(size_t)juce::jlimit(0, 3, (int)c.getProperty("k"))] = std::move(p);
         }
         for (auto &s : poolUi) s = PoolSound();
-        for (auto c : t.getChildWithName("POOL"))
-            unblob(c.getProperty("d").toString(), &poolUi[juce::jlimit(0, NPOOL - 1, (int)c.getProperty("i"))], sizeof(PoolSound));
+        for (auto &n : poolName) n.clear();
+        for (auto c : t.getChildWithName("POOL")) {
+            const int pi = juce::jlimit(0, NPOOL - 1, (int)c.getProperty("i"));
+            unblob(c.getProperty("d").toString(), &poolUi[pi], sizeof(PoolSound));
+            poolName[pi] = c.getProperty("n").toString();
+        }
         chain.clear();
         for (auto &s : juce::StringArray::fromTokens(t.getProperty("chain").toString(), ",", ""))
             if (s.isNotEmpty()) chain.push_back(juce::jlimit(0, NPAT - 1, s.getIntValue()));
@@ -938,6 +947,9 @@ void HzProcessor::loadProject(const juce::ValueTree &t)
     multiMap.store((bool)t.getProperty("multiMap", false));
     accentGhost.store((bool)t.getProperty("accentGhost", false));
     rndSlew.store((bool)t.getProperty("rndSlew", false));
+    cmpKey.store(juce::jlimit(-1, NTR - 1, (int)t.getProperty("cmpKey", -1)));
+    padScale.store(juce::jlimit(0, NPADSCALE - 1, (int)t.getProperty("padScale", 0)));
+    padFold.store((bool)t.getProperty("padFold", true));
     {
         auto sm = juce::StringArray::fromTokens(t.getProperty("sceneMutes").toString(), ",", "");
         for (int i = 0; i < NSCENE; ++i) sceneMute[i].store(i < sm.size() ? (uint32_t)sm[i].getIntValue() : 0u);
@@ -1115,3 +1127,18 @@ void HzProcessor::setCurrentProgram(int index)
 
 
 juce::AudioProcessor *JUCE_CALLTYPE createPluginFilter() { return new HzProcessor(); }
+
+/* a random name: a word for the character, a word for the thing, as the hardware offers when naming */
+juce::String HzProcessor::randomName()
+{
+    static const char *const A[] = {"DUSTY", "WARM", "DARK", "RAW", "TIGHT", "FAT", "THIN", "WET", "DRY", "HOT", "COLD", "LOW",
+                                    "HARD", "SOFT", "OLD", "NEW", "DEEP", "BENT", "LOUD", "SLY", "ODD", "RED", "GREY", "BIG"};
+    static const char *const B[] = {"KICK", "SNAP", "THUD", "TICK", "CLAP", "HIT", "BOOM", "ZAP", "TOM", "HAT", "PING", "KNOCK",
+                                    "BLIP", "CRACK", "PUNCH", "BUZZ", "THUMP", "CLICK", "DRUM", "BELL", "TAP", "SLAP", "BEAT", "WOOD"};
+    auto &r = juce::Random::getSystemRandom();
+    for (;;) {
+        juce::String n = juce::String(A[r.nextInt((int)(sizeof A / sizeof *A))]) + " " + B[r.nextInt((int)(sizeof B / sizeof *B))];
+        if (n.length() <= 12) return n;
+    }
+}
+

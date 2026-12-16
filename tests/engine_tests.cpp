@@ -229,6 +229,21 @@ int main()
         const float a = level(false), g = level(true), p0 = plain();
         CHECK(a > p0 && g < p0 && g > 0.01f, "accent %.3f > plain %.3f > ghost %.3f", a, p0, g);
     }
+    /* COMPRESSOR KEY: keyed by a silent track it does not squash; keyed by the playing kick it does */
+    {
+        auto level = [&](int key) {
+            auto e = fresh(SR);
+            shortKit(*e);
+            for (int s : {0, 4, 8, 12}) e->pat.t[T_BD].s[s].type = TRIG_NOTE;
+            e->setParam(gidx(G_CMP_THR), 0.0f); e->setParam(gidx(G_CMP_MIX), 1.0f); e->setParam(gidx(G_CMP_RAT), 1.0f);
+            e->setParam(gidx(G_CMP_MUP), 0.0f);
+            e->cmpKey = key;
+            const Out o = run(*e, SR, 1.0f, tr);
+            return rms(o, SR, 0.0f, 1.0f);
+        };
+        const float mix = level(-1), kick = level(T_BD), silent = level(T_SD);
+        CHECK(silent > mix * 1.5f && std::fabs(kick - mix) < 0.25f * mix, "comp key: mix %.4f, kick %.4f, silent key %.4f", mix, kick, silent);
+    }
     /* MIDI TRACKS: MIDI only - four notes out on its channel and note, no sound; BOTH - notes and sound */
     {
         auto e = fresh(SR);

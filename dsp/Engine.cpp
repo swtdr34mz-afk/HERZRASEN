@@ -162,7 +162,7 @@ void Engine::prepare(float sampleRate)
     }
     rev.pre.assign((size_t)(sr * 0.55f), 0.0f);
     rev.preW = 0;
-    for (auto *b : {&bufDL, &bufDR, &bufRL, &bufRR, &bufML, &bufMR}) b->assign(MAXBLOCK, 0.0f);
+    for (auto *b : {&bufDL, &bufDR, &bufRL, &bufRR, &bufML, &bufMR, &bufKey}) b->assign(MAXBLOCK, 0.0f);
     cmpEnv = 0.0f; cmpGain = 1.0f; limGain = 1.0f;
     wasPlaying = false;
 }
@@ -769,6 +769,7 @@ void Engine::process(float *L, float *R, int n, const Transport &tr, float *cons
         if (any) idleSamples = 0;
         size_t ei = 0;
         std::fill(bufML.begin(), bufML.begin() + m, 0.0f);
+        std::fill(bufKey.begin(), bufKey.begin() + m, 0.0f);
         std::fill(bufMR.begin(), bufMR.begin() + m, 0.0f);
         std::fill(bufDL.begin(), bufDL.begin() + m, 0.0f);
         std::fill(bufRL.begin(), bufRL.begin() + m, 0.0f);
@@ -819,6 +820,7 @@ void Engine::process(float *L, float *R, int n, const Transport &tr, float *cons
                     const float l = y * b.panL, r = y * b.panR;
                     if (vo[2 * oi]) { vo[2 * oi][i] += l; if (vo[2 * oi + 1]) vo[2 * oi + 1][i] += r; }
                     if (!vo[2 * oi] || outsAlsoMix) { bufML[(size_t)i] += l; bufMR[(size_t)i] += r; }
+                    if (v.track == cmpKey) bufKey[(size_t)i] += y;
                     bufDL[(size_t)i] += y * b.sDel;
                     bufRL[(size_t)i] += y * b.sRev;
                     peak[oi] = std::max(peak[oi], std::fabs(y));
@@ -971,7 +973,7 @@ void Engine::fxBlock(float *L, float *R, int n, double bpm)
             mR = (std::tanh(dg * (mR + sym)) - o0) * gc;
         }
         /* compressor (with its side-chain EQ) */
-        float sc = 0.5f * (mL + mR);
+        float sc = cmpKey >= 0 && cmpKey < NTR ? bufKey[(size_t)i] : 0.5f * (mL + mR);
         if (seq == 1) sc = (scState += scA * (sc - scState));
         else if (seq == 2 || seq == 3) { scState += scA * (sc - scState); sc -= scState; }
         const float lv = 20.0f * std::log10(std::fabs(sc) + 1.0e-9f);

@@ -1,5 +1,12 @@
 # HANDOFF - HERZRASEN (in the spirit of the Analog Rytm MKII)
 
+## Stand (16.12.2026, später)
+- Abgleich mit OS 1.74 + Elektronauts-Wunschliste gemacht. Gebaut:
+  - PR #25: Page-Loop (PAGE halten), Lock-Lichter auf den Seitentasten, Szenen-Mutes (Rechtsklick Szenen-Pad), Accent als Ghost, LFO-RND-Glide.
+  - PR #26 (auf #25 aufgebaut): Skalen + Fold im KEYS-Modus (Rechtsklick Pad, `padNoteFor`), Kompressor-Key = Spur (`cmpKey`, Sidechain-Duck), Pool-Sounds benennen mit Zufallsnamen (`poolName`, `randomName`, Fenster löscht sich selbst).
+- Noch offen (größer): Sampling vom Audio-Eingang (braucht einen Eingangs-Bus – Hosts behandeln das Plugin dann anders, vorher mit Tom klären), Stereo-Samples (Engine ist mono pro Stimme), Song mit Start/End-Step pro Pattern, LFO auf Micro-Timing.
+- Nächster Schritt: Homepage-Manual um alles aus #24/#25/#26 ergänzen, wenn released.
+
 ## Stand (16.12.2026) – Etappe 2, Teil 4
 - Resampling (PR #19) gemergt. MIDI-Spuren sind seit 1.0.13 drin, ihre Notiz geht mit dem nächsten Release raus.
 - PR #21: TRANSIENT-Slicing (Rechtsklick Spur → Slices: Grid / Transient; `findOnsets` beim Laden jedes Samples, `sliceBounds` in dsp/Engine.cpp, gespeichert als `sliceAuto`) + SAMPLE CHAINS (mehrere Dateien auf ein Pad ziehen → `makeChain`, WAV in Documents/HERZRASEN/Chains, SLC passend). Tests: engine_tests (Treffer, Slice-Grenzen), snapshot (Chain, State).

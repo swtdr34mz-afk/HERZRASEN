@@ -1,6 +1,9 @@
 # Changes
 
 ## Unreleased
+- New: scales on the pads in KEYS mode (right click a pad), with FOLD.
+- New: the compressor can listen to one track (PRESET menu) - a sidechain duck, e.g. the kick pumping the rest.
+- New: pool sounds have names; saving one suggests a random name.
 - New: PAGE LOOP. Hold PAGE: the page shown loops on its own (its LED blinks); hold again: off.
 - New: the page keys glow dimly where the selected track has locks.
 - New: scene mutes. In SCENE mode right click a scene pad: the tracks it mutes while it is on.

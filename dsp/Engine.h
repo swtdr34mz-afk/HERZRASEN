@@ -218,7 +218,8 @@ public:
     uint8_t sliceAuto[NTR] = {};
     int loopPage = -1;              /* PAGE LOOP: only this page of 16 steps plays (-1: off) */
     bool accentGhost = false;       /* ACCENT GHOST: accent trigs play softer and shorter instead (ghost notes) */
-    bool rndSlew = false;           /* the LFOs' RND wave glides from value to value instead of stepping */
+    bool rndSlew = false;
+    int cmpKey = -1;                /* the compressor listens to this track (-1: the whole mix) - a sidechain duck */           /* the LFOs' RND wave glides from value to value instead of stepping */
     int stepIndex(int track, long k) const;    /* 1: the slices sit on the sample's hits, not on a grid */
     uint8_t midiCh[NTR] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 };
     uint8_t midiNote[NTR] = { 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60 };
@@ -313,7 +314,7 @@ private:
     } rev;
     float cmpEnv = 0.0f, cmpGain = 1.0f, scState = 0.0f, scState2 = 0.0f;
     float dcL = 0, dcR = 0, dcXL = 0, dcXR = 0, limGain = 1.0f;
-    std::vector<float> bufDL, bufDR, bufRL, bufRR, bufML, bufMR;   /* the sends and the dry mix, per block */
+    std::vector<float> bufDL, bufDR, bufRL, bufRR, bufML, bufMR, bufKey;   /* (bufKey: the compressor's key track) */   /* the sends and the dry mix, per block */
     void fxBlock(float *L, float *R, int n, double bpm);
     float fxEff(int g) const;
     float fxMod[NGLOBAL] = {};

@@ -91,6 +91,21 @@ int main(int argc, char **argv)
         std::printf("lock pages: %s (%x)\n", ok ? "passed" : "FAILED", (unsigned)m);
         fails += ok ? 0 : 1;
     }
+    {   /* KEYS scales: major folded = the scale's notes in a row (below the root too); unfolded = gaps */
+        bool ok = true;
+        const int want[12] = { -8, -7, -5, -3, -1, 0, 2, 4, 5, 7, 9, 11 };
+        for (int i = 0; i < 12; ++i) ok = ok && padNoteFor(i, 1, true) == want[i];
+        ok = ok && padNoteFor(6, 1, false) == -999 && padNoteFor(7, 1, false) == 2 && padNoteFor(3, 0, true) == -2;
+        std::printf("pad scales: %s\n", ok ? "passed" : "FAILED");
+        fails += ok ? 0 : 1;
+    }
+    {   /* random names: two words, at most 12 letters, not always the same */
+        bool ok = true; juce::StringArray seen;
+        for (int k = 0; k < 200; ++k) { auto n = HzProcessor::randomName(); ok = ok && n.length() <= 12 && n.containsChar(' '); seen.addIfNotAlreadyThere(n); }
+        ok = ok && seen.size() > 20;
+        std::printf("random names: %s (%d different)\n", ok ? "passed" : "FAILED", seen.size());
+        fails += ok ? 0 : 1;
+    }
     /* the state: out and back in, the same */
     {
         juce::MemoryBlock mb;
@@ -99,18 +114,22 @@ int main(int argc, char **argv)
         proc.sliceAuto[3].store(1);  /* and a track's transient slicing, the multi map */
         proc.multiMap.store(true);
         proc.accentGhost.store(true); proc.rndSlew.store(true); proc.sceneMute[2].store(0b10010u);
+        proc.cmpKey.store(0); proc.padScale.store(2); proc.padFold.store(false);
+        { hz::PoolSound ps; ps.used = true; proc.setPoolSound(5, ps); proc.poolName[5] = "DUSTY KICK"; }
         proc.getStateInformation(mb);
         HzProcessor b;
         b.setStateInformation(mb.getData(), (int)mb.getSize());
         const bool same = !b.patternEmpty(0) && std::fabs(b.value(hz::gidx(hz::G_TEMPO)) - proc.value(hz::gidx(hz::G_TEMPO))) < 1e-4f
                           && b.mutes.load() == 0b101u && b.solos.load() == 0b1000u
                           && b.sliceAuto[3].load() == 1 && b.sliceAuto[2].load() == 0 && b.multiMap.load()
-                          && b.accentGhost.load() && b.rndSlew.load() && b.sceneMute[2].load() == 0b10010u && b.sceneMute[1].load() == 0u;
+                          && b.accentGhost.load() && b.rndSlew.load() && b.sceneMute[2].load() == 0b10010u && b.sceneMute[1].load() == 0u
+                          && b.cmpKey.load() == 0 && b.padScale.load() == 2 && !b.padFold.load() && b.poolName[5] == "DUSTY KICK";
         proc.mutes.store(0);
         proc.solos.store(0);
         proc.sliceAuto[3].store(0);
         proc.multiMap.store(false);
         proc.accentGhost.store(false); proc.rndSlew.store(false); proc.sceneMute[2].store(0);
+        proc.cmpKey.store(-1); proc.padScale.store(0); proc.padFold.store(true);
         std::printf("state round trip: %s\n", same ? "passed" : "FAILED");
         fails += same ? 0 : 1;
     }
