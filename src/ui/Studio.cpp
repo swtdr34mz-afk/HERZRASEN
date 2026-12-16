@@ -715,6 +715,20 @@ void Studio::trackMenu(int t)
     m.addItem(5, "Mutate a lot");
     m.addItem(6, proc.resampleState.load() != 0 ? juce::String("Resampling...") : juce::String("Resample: the next pass of the pattern into this track"),
               proc.playing() && proc.resampleState.load() == 0);
+    {   /* SAMPLING: the input (the host's side-chain into HERZRASEN) for so many steps, from the pattern's next start */
+        const int ss = proc.sampleSteps.load();
+        juce::PopupMenu sm, ln;
+        const bool on = proc.inputOn();
+        sm.addItem(7, juce::String("Sample the input: the next ") + (ss > 0 ? juce::String(ss) + " steps" : juce::String("pass")) + " into this track",
+                   on && proc.playing() && proc.resampleState.load() == 0);
+        ln.addItem(800, "The pattern's length", true, ss == 0);
+        for (int l : {4, 8, 16, 32, 64}) ln.addItem(800 + l, juce::String(l) + " steps", true, ss == l);
+        sm.addSubMenu("Length", ln);
+        sm.addSeparator();
+        sm.addItem(-1, !on ? juce::String("No input: switch on HERZRASEN's side-chain in your DAW")
+                           : proc.inPeak.load() > 0.001f ? juce::String("The input is live") : juce::String("The input is on, but silent"), false);
+        m.addSubMenu("Sample the input", sm);
+    }
     addMidiMenu(m, proc, t);
     m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this), [this, t](int r) {
         if (midiMenuResult(proc, t, r)) { repaint(); return; }
@@ -724,6 +738,8 @@ void Studio::trackMenu(int t)
         else if (r == 3 && clipOk) { const TrackSeq ts = clip.t[clipTrack]; proc.editCurrent([&](Pattern &p) { p.t[t] = ts; }, juce::String(TR_SHORT[t]) + " PASTED"); }
         else if (r == 4 || r == 5) proc.mutateTrack(t, r == 5 ? 1.0f : 0.5f);
         else if (r == 6) proc.armResample(t);
+        else if (r == 7) proc.armResample(t, 1);
+        else if (r >= 800 && r <= 864) proc.sampleSteps.store(r - 800);
         repaint();
     });
 }

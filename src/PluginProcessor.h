@@ -125,7 +125,10 @@ public:
     void setSong(const Song &s, bool keepPlace = false);   /* keepPlace: an edit, the song plays on where it is */
     /* RESAMPLING: the main out, one pass of the pattern (from its next start), becomes a WAV in
        Documents/HERZRASEN/Resampled and the sample of a track (the slot's file is kept like a dropped one) */
-    bool armResample(int track);               /* false: not playing */
+    bool armResample(int track, int source = 0);   /* source 0: the main out; 1: the sampling input */
+    std::atomic<int> sampleSteps{16};          /* SAMPLING: how many 1/16 steps to record (0: the pattern's length) */
+    std::atomic<float> inPeak{0.0f};           /* SAMPLING: the input's level (the menu shows whether anything arrives) */
+    bool inputOn() const { return getBusCount(true) > 0 && getBus(true, 0)->isEnabled(); }               /* false: not playing */
     std::atomic<int> resampleState{0};         /* 0 idle, 1 waits for the pattern's start, 2 records, 3 done */
     std::atomic<int> resampleTrack{0};
     juce::String lastResample;                 /* (the message thread: the file it made) */
@@ -229,7 +232,10 @@ private:
     double nextDecidedAt = -1.0;
     std::vector<float> resBuf;                 /* (sized in prepareToPlay: 60 s) */
     int resPos = 0, resLen = 0, prevN = 0;
-    std::vector<float> prevBlock;              /* the block before (mono): a pass that began in it */
+    std::vector<float> prevBlock;
+    std::vector<float> inMono;                 /* (sized in prepareToPlay) */
+    bool inLive = false;
+    int resSource = 0;              /* the block before (mono): a pass that began in it */
     double resLastInPat = -1.0;
     void timerCallback() override;             /* finishes a resampling (file, slot, track) */       /* the pattern start for which the chain/song already chose the next one */
     struct NoteOff { int left; juce::uint8 ch, note; };

@@ -5,7 +5,8 @@
   - PR #25: Page-Loop (PAGE halten), Lock-Lichter auf den Seitentasten, Szenen-Mutes (Rechtsklick Szenen-Pad), Accent als Ghost, LFO-RND-Glide.
   - PR #26 (auf #25 aufgebaut): Skalen + Fold im KEYS-Modus (Rechtsklick Pad, `padNoteFor`), Kompressor-Key = Spur (`cmpKey`, Sidechain-Duck), Pool-Sounds benennen mit Zufallsnamen (`poolName`, `randomName`, Fenster löscht sich selbst).
 - PR #27 (auf #26): Stereo-Samples (`SampleData::side`, an der Stimme vorbei mit Hüllkurve), Song-Zeile mit Länge in Steps (`Song::Row::len`, "p:r:len"), LFO 1 → Micro-Timing pro Spur (`lfoMicro`, Versatz pro Step gemerkt).
-- Noch offen: Sampling vom Audio-Eingang (Eingangs-Bus – vorher mit Tom klären); Song-Zeile mit Start-Step (nur Länge ist drin).
+- PR #28 (auf #27): Sampling vom Eingang – optionaler Sidechain-Eingang (Bus "Sidechain", aus ab Werk, Plugin bleibt Instrument), Rechtsklick Spur in SEQ → Sample the input, Länge 4–64 Steps (`sampleSteps`, `armResample(t, 1)`). Dabei Bug gefunden: Resampling klappte nur im ersten Durchlauf (inPat doppelt relativ) – behoben, Test im snapshot.
+- Noch offen: Song-Zeile mit Start-Step (nur Länge ist drin). In echten DAWs prüfen, ob der Sidechain-Eingang erkannt wird (Discord fragen).
 - Nächster Schritt: Homepage-Manual um alles aus #24/#25/#26 ergänzen, wenn released.
 
 ## Stand (16.12.2026) – Etappe 2, Teil 4

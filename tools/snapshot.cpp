@@ -35,6 +35,23 @@ int main(int argc, char **argv)
         fails += ok ? 0 : 1;
         proc.resampleState.store(0);
     }
+    {   /* SAMPLING: with the side-chain input on, 4 steps of what comes in land in a track, from the pattern's start */
+        const bool busOk = proc.getBus(true, 0) != nullptr && proc.getBus(true, 0)->enable(true);
+        proc.sampleSteps.store(4);
+        const bool armed = proc.armResample(9, 1);
+        int blocks = 0, ph = 0;
+        while (proc.resampleState.load() != 3 && blocks < 4000) {
+            for (int i = 0; i < 512; ++i, ++ph) { const float s = 0.5f * std::sin((float)ph * 0.03f); buf.setSample(0, i, s); buf.setSample(1, i, s); }
+            proc.processBlock(buf, midi); ++blocks;
+        }
+        const int want = (int)std::lround(4 * 0.25 * 60.0 / proc.bpmNow.load() * 48000.0);
+        const bool ok = busOk && armed && proc.resampleState.load() == 3 && std::abs(proc.resampledLength() - want) <= 2 && proc.resampledPeak() > 0.3f;
+        std::printf("input sampling: %s (%d of %d samples, peak %.3f; bus %d armed %d state %d blocks %d)\n", ok ? "passed" : "FAILED", proc.resampledLength(), want, proc.resampledPeak(), (int)busOk, (int)armed, proc.resampleState.load(), blocks);
+        fails += ok ? 0 : 1;
+        proc.resampleState.store(0);
+        proc.getBus(true, 0)->enable(false);
+        buf.clear();
+    }
     {   /* SAMPLE CHAINS: three files (one 0.2 s, two 0.1 s, one at 44.1 kHz) -> one sample, 4 slices of 0.2 s, SLC 4 */
         juce::WavAudioFormat wav;
         juce::StringArray paths;
