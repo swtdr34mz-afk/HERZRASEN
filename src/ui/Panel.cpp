@@ -1644,6 +1644,13 @@ void Panel::filesDropped(const juce::StringArray &files, int x, int y)
     int t = sel();
     for (int i = 0; i < NTR; ++i)
         if (pads[i]->getBounds().contains(x, y)) t = i;
+    if (files.size() > 1) {     /* SAMPLE CHAINS: several files, one sample, one slice each */
+        const int n = proc.makeChain(files, t);
+        if (n < 0) { message("NOT A SOUND FILE"); return; }
+        proc.selTrack.store(t);
+        message("CHAIN ON " + juce::String(TR_SHORT[t]), juce::String(n) + " SOUNDS, SLI PICKS");
+        return;
+    }
     const int slotI = proc.loadSample(juce::File(files[0]));
     if (slotI < 0) { message("NOT A SOUND FILE"); return; }
     proc.setValue(pidx(t, TP_S_SMP), choiceValue(slotI, NSLOT));

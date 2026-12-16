@@ -144,7 +144,8 @@ public:
     std::atomic<uint32_t> mutes{0};
 
     /* ---- the user's samples: slots 17..127 (WAV / AIFF / FLAC / MP3 / OGG; the path saved with the project) */
-    int loadSample(const juce::File &f, int slot = -1);   /* the slot it went into, -1: not a sound file */
+    int loadSample(const juce::File &f, int slot = -1);
+    int makeChain(const juce::StringArray &files, int track);   /* SAMPLE CHAINS: the files chained, -1: none */   /* the slot it went into, -1: not a sound file */
     juce::String slotName(int slot) const;
     juce::String samplePath[hz::NSLOT];
 

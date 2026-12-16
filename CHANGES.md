@@ -1,6 +1,7 @@
 # Changes
 
 ## Unreleased
+- New: sample chains. Drop several sound files on a pad at once: one sample, one slice per sound, SLI picks which one plays.
 - New: transient slicing. Right click a track, Slices: Transient - the slices sit on the hits in the sample instead of an equal grid.
 
 ## 1.0.14

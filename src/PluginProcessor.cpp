@@ -696,6 +696,71 @@ void HzProcessor::timerCallback()
     lastResample = f.getFileNameWithoutExtension();
 }
 
+/* SAMPLE CHAINS: several sound files in one sample, each in a slice of equal length (the longest one's, padded
+   with silence), as many slices as the next power of two; a WAV in Documents/HERZRASEN/Chains, then on the track
+   with SLC set to fit, grid slicing. The number of files chained, -1: none was a sound file. */
+int HzProcessor::makeChain(const juce::StringArray &files, int track)
+{
+    juce::AudioFormatManager fm;
+    fm.registerBasicFormats();
+    std::vector<std::vector<float>> parts;
+    double rate = 0.0;
+    for (const auto &path : files) {
+        if ((int)parts.size() >= 64) break;
+        std::unique_ptr<juce::AudioFormatReader> r(fm.createReaderFor(juce::File(path)));
+        if (r == nullptr || r->sampleRate <= 0.0 || r->lengthInSamples < 2) continue;
+        if (rate <= 0.0) rate = r->sampleRate;
+        const int len = (int)juce::jmin<juce::int64>(r->lengthInSamples, (juce::int64)(r->sampleRate * 10.0));
+        juce::AudioBuffer<float> b((int)r->numChannels, len);
+        r->read(&b, 0, len, 0, true, true);
+        std::vector<float> mono((size_t)len);
+        for (int i = 0; i < len; ++i) {
+            float x = 0.0f;
+            for (int c = 0; c < b.getNumChannels(); ++c) x += b.getSample(c, i);
+            mono[(size_t)i] = x / (float)juce::jmax(1, b.getNumChannels());
+        }
+        if (std::abs(r->sampleRate - rate) > 0.5) {     /* another rate: to the first file's */
+            const double ratio = r->sampleRate / rate;
+            std::vector<float> out((size_t)((double)len / ratio));
+            juce::LagrangeInterpolator li;
+            li.process(ratio, mono.data(), out.data(), (int)out.size(), len, 0);
+            mono.swap(out);
+        }
+        parts.push_back(std::move(mono));
+    }
+    if (parts.empty()) return -1;
+    size_t slice = 0;
+    for (auto &p : parts) slice = std::max(slice, p.size());
+    int slc = 1;
+    while ((1 << slc) < (int)parts.size() && slc < 6) ++slc;
+    const int ns = 1 << slc;
+    juce::AudioBuffer<float> b(1, (int)(slice * (size_t)ns));
+    b.clear();
+    for (size_t i = 0; i < parts.size(); ++i)
+        b.copyFrom(0, (int)(i * slice), parts[i].data(), (int)parts[i].size());
+    auto dir = resampleFolder().getParentDirectory().getChildFile("Chains");
+    dir.createDirectory();
+    auto f = dir.getNonexistentChildFile("CHAIN-" + juce::Time::getCurrentTime().formatted("%Y%m%d-%H%M%S"), ".wav", false);
+    {
+        std::unique_ptr<juce::OutputStream> os(f.createOutputStream().release());
+        if (os == nullptr) return -1;
+        juce::WavAudioFormat wav;
+        std::unique_ptr<juce::AudioFormatWriter> w(wav.createWriterFor(os.get(), rate, 1, 24, {}, 0));
+        if (w == nullptr) return -1;
+        os.release();
+        w->writeFromAudioSampleBuffer(b, 0, b.getNumSamples());
+    }
+    const int slotI = loadSample(f);
+    if (slotI < 0) return -1;
+    track = juce::jlimit(0, NTR - 1, track);
+    setValue(hz::pidx(track, hz::TP_S_SMP), hz::choiceValue(slotI, hz::NSLOT));
+    setValue(hz::pidx(track, hz::TP_S_LEV), juce::jmax(value(hz::pidx(track, hz::TP_S_LEV)), 0.8f));
+    setValue(hz::pidx(track, hz::TP_X_SLC), hz::choiceValue(slc, 7));
+    setValue(hz::pidx(track, hz::TP_X_SLI), hz::choiceValue(0, 64));
+    sliceAuto[(size_t)track].store(0);
+    return (int)parts.size();
+}
+
 juce::String HzProcessor::slotName(int slot) const
 {
     if (slot <= 0) return "OFF";
