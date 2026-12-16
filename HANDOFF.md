@@ -4,7 +4,8 @@
 - Abgleich mit OS 1.74 + Elektronauts-Wunschliste gemacht. Gebaut:
   - PR #25: Page-Loop (PAGE halten), Lock-Lichter auf den Seitentasten, Szenen-Mutes (Rechtsklick Szenen-Pad), Accent als Ghost, LFO-RND-Glide.
   - PR #26 (auf #25 aufgebaut): Skalen + Fold im KEYS-Modus (Rechtsklick Pad, `padNoteFor`), Kompressor-Key = Spur (`cmpKey`, Sidechain-Duck), Pool-Sounds benennen mit Zufallsnamen (`poolName`, `randomName`, Fenster löscht sich selbst).
-- Noch offen (größer): Sampling vom Audio-Eingang (braucht einen Eingangs-Bus – Hosts behandeln das Plugin dann anders, vorher mit Tom klären), Stereo-Samples (Engine ist mono pro Stimme), Song mit Start/End-Step pro Pattern, LFO auf Micro-Timing.
+- PR #27 (auf #26): Stereo-Samples (`SampleData::side`, an der Stimme vorbei mit Hüllkurve), Song-Zeile mit Länge in Steps (`Song::Row::len`, "p:r:len"), LFO 1 → Micro-Timing pro Spur (`lfoMicro`, Versatz pro Step gemerkt).
+- Noch offen: Sampling vom Audio-Eingang (Eingangs-Bus – vorher mit Tom klären); Song-Zeile mit Start-Step (nur Länge ist drin).
 - Nächster Schritt: Homepage-Manual um alles aus #24/#25/#26 ergänzen, wenn released.
 
 ## Stand (16.12.2026) – Etappe 2, Teil 4

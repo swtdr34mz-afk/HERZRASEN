@@ -221,7 +221,7 @@ void HzProcessor::setChain(const std::vector<int> &c)
 
 void HzProcessor::resetMidiTracks()
 {
-    for (int i = 0; i < NTR; ++i) sliceAuto[(size_t)i].store(0);
+    for (int i = 0; i < NTR; ++i) { sliceAuto[(size_t)i].store(0); lfoMicro[(size_t)i].store(0); }
     for (int i = 0; i < NTR; ++i) { midiMode[(size_t)i].store(0); midiCh[(size_t)i].store(i + 1); midiNote[(size_t)i].store(60); }
 }
 
@@ -233,6 +233,7 @@ void HzProcessor::setSong(const Song &sg, bool keepPlace)
     song.restart();
     if (keepPlace && !song.rows.empty()) song.row = juce::jlimit(0, (int)song.rows.size() - 1, row);
     songRowNow.store(song.row);
+    rowPlaying = song.row; rowPending = -1;
     songRows.store((int)song.rows.size());
 }
 
@@ -420,7 +421,7 @@ void HzProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuffe
         if (nextPat.load() >= 0) { switchTo(nextPat.exchange(-1)); }
         else if (songMode.load()) {            /* SONG MODE: from the first row */
             const juce::SpinLock::ScopedTryLockType lk(lock);
-            if (lk.isLocked() && !song.empty()) { song.restart(); songRowNow.store(0); if (song.first() != curPat.load()) switchTo(song.first()); }
+            if (lk.isLocked() && !song.empty()) { song.restart(); songRowNow.store(0); rowPlaying = 0; rowPending = -1; if (song.first() != curPat.load()) switchTo(song.first()); }
         }
         nextDecidedAt = -1.0;
     }
@@ -435,7 +436,10 @@ void HzProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuffe
         const juce::SpinLock::ScopedTryLockType lk(lock);
         if (lk.isLocked()) {
             if (play) {
-                const int steps = patternSteps(pats[(size_t)curPat.load()]);
+                int steps = patternSteps(pats[(size_t)curPat.load()]);
+                /* SONG: a row with a length plays only that many steps of its pattern */
+                if (songMode.load() && rowPlaying >= 0 && rowPlaying < (int)song.rows.size() && song.rows[(size_t)rowPlaying].len > 0)
+                    steps = std::min(steps, song.rows[(size_t)rowPlaying].len);
                 const double len = steps * 0.25;
                 const int mode = changeMode.load();
                 int want = nextPat.load();
@@ -445,6 +449,7 @@ void HzProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuffe
                         nextDecidedAt = patStartPpq;
                         want = song.advance();
                         songRowNow.store(song.row);
+                        rowPending = song.row;
                         if (want != curPat.load()) nextPat.store(want); else want = -1;
                     } else if (chain.size() > 1) {
                         nextDecidedAt = patStartPpq;
@@ -458,7 +463,9 @@ void HzProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuffe
                     curPat.store(nextPat.exchange(-1));
                     ++patVersion;
                     if (mode != 2) { patStartPpq = t.ppq; e.restart(); }
+                    if (rowPending >= 0) { rowPlaying = rowPending; rowPending = -1; }
                 }
+                if (t.ppq - patStartPpq >= len && rowPending >= 0) { rowPlaying = rowPending; rowPending = -1; }   /* (the same pattern again: its next row) */
                 while (t.ppq - patStartPpq >= len) patStartPpq += len;
                 patSteps.store(steps);
                 patPos.store((int)((t.ppq - patStartPpq) / 0.25));
@@ -574,6 +581,7 @@ void HzProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuffe
     for (int i = 0; i < NTR; ++i) {
         e.midiMode[i] = (uint8_t)midiMode[(size_t)i].load();
         e.sliceAuto[i] = (uint8_t)sliceAuto[(size_t)i].load();
+        e.lfoMicro[i] = (uint8_t)lfoMicro[(size_t)i].load();
         e.midiCh[i] = (uint8_t)juce::jlimit(1, 16, midiCh[(size_t)i].load());
         e.midiNote[i] = (uint8_t)juce::jlimit(0, 127, midiNote[(size_t)i].load());
     }
@@ -658,14 +666,18 @@ int HzProcessor::loadSample(const juce::File &f, int slot)
     auto sd = std::make_shared<SampleData>();
     sd->d.resize((size_t)len);
     float pk = 1.0e-6f;
+    const bool stereo = b.getNumChannels() == 2;   /* STEREO SAMPLES: the middle plays through the voice, the side beside it */
+    if (stereo) sd->side.resize((size_t)len);
     for (int i = 0; i < len; ++i) {
         float s = 0.0f;
         for (int c = 0; c < b.getNumChannels(); ++c) s += b.getSample(c, i);
         s /= (float)juce::jmax(1, b.getNumChannels());
         sd->d[(size_t)i] = s;
-        pk = juce::jmax(pk, std::fabs(s));
+        if (stereo) sd->side[(size_t)i] = 0.5f * (b.getSample(0, i) - b.getSample(1, i));
+        pk = juce::jmax(pk, std::fabs(s) + (stereo ? std::fabs(sd->side[(size_t)i]) : 0.0f));
     }
     for (float &s : sd->d) s *= 0.79f / pk;
+    for (float &s : sd->side) s *= 0.79f / pk;
     sd->rate = (float)r->sampleRate;
     findOnsets(*sd);
     sd->name = f.getFileNameWithoutExtension().toUpperCase().substring(0, 12).toStdString();
@@ -860,6 +872,9 @@ juce::ValueTree HzProcessor::projectTree() const
         juce::String sa;
         for (int i = 0; i < NTR; ++i) sa << (sliceAuto[(size_t)i].load() ? "1" : "0");
         t.setProperty("sliceAuto", sa, nullptr);
+        juce::String lm;
+        for (int i = 0; i < NTR; ++i) lm << (lfoMicro[(size_t)i].load() ? "1" : "0");
+        t.setProperty("lfoMicro", lm, nullptr);
     }
     t.setProperty("scenes", blob(scene, sizeof scene), nullptr);
     t.setProperty("perf", blob(perf, sizeof perf), nullptr);
@@ -935,6 +950,8 @@ void HzProcessor::loadProject(const juce::ValueTree &t)
         }
         const juce::String sa = t.getProperty("sliceAuto").toString();
         for (int i = 0; i < NTR; ++i) sliceAuto[(size_t)i].store(i < sa.length() && sa[i] == '1' ? 1 : 0);
+        const juce::String lmt = t.getProperty("lfoMicro").toString();
+        for (int i = 0; i < NTR; ++i) lfoMicro[(size_t)i].store(i < lmt.length() && lmt[i] == '1' ? 1 : 0);
     }
     if (!unblob(t.getProperty("scenes").toString(), scene, sizeof scene))
         for (auto &s : scene) for (auto &tr_ : s) for (float &x : tr_) x = NaNf;

@@ -92,7 +92,8 @@ struct SampleData {
     std::vector<float> d;
     float rate = 48000.0f;
     std::string name;
-    std::vector<float> onsets;      /* the hits found in it (0..1, the first at 0): the TRANSIENT slices */
+    std::vector<float> onsets;
+    std::vector<float> side;        /* a stereo sample: (L - R) / 2 beside d = (L + R) / 2; empty: mono */      /* the hits found in it (0..1, the first at 0): the TRANSIENT slices */
 };
 /* finds the hits in a sample (a jump in its loudness, at least 40 ms apart, at most 64) into its onsets */
 void findOnsets(SampleData &s);
@@ -163,7 +164,8 @@ struct Voice {
     float tolTune = 1.0f, tolDec = 1.0f, hitTune = 1.0f, hitDec = 1.0f;
     float tolCut = 1.0f, tolLev = 1.0f, tolSat = 1.0f;   /* this voice's parts */
     float drift = 0.0f, driftTo = 0.0f, driftLeft = 0.0f;   /* its slow wander (cents) */
-    float acc = 0.0f;               /* the trig's accent: the whole voice driven harder */
+    float acc = 0.0f;
+    float sideNow = 0.0f, sideOut = 0.0f;   /* a stereo sample's side, past the amp envelope (it skips the mono filter) */               /* the trig's accent: the whole voice driven harder */
     float satPrev = 0.0f, odPrev = 0.0f, xtalk = 0.0f, clean = 0.0f;
     /* the sample layer */
     const SampleData *smp = nullptr;
@@ -219,7 +221,10 @@ public:
     int loopPage = -1;              /* PAGE LOOP: only this page of 16 steps plays (-1: off) */
     bool accentGhost = false;       /* ACCENT GHOST: accent trigs play softer and shorter instead (ghost notes) */
     bool rndSlew = false;
-    int cmpKey = -1;                /* the compressor listens to this track (-1: the whole mix) - a sidechain duck */           /* the LFOs' RND wave glides from value to value instead of stepping */
+    int cmpKey = -1;
+    uint8_t lfoMicro[NTR] = {};     /* 1: LFO 1 also moves the track's micro timing (its depth: up to half a step) */
+    float lfoMicroVal[NTR] = {};
+    long lmK[NTR][4] = {}; float lmV[NTR][4] = {};                /* the compressor listens to this track (-1: the whole mix) - a sidechain duck */           /* the LFOs' RND wave glides from value to value instead of stepping */
     int stepIndex(int track, long k) const;    /* 1: the slices sit on the sample's hits, not on a grid */
     uint8_t midiCh[NTR] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 };
     uint8_t midiNote[NTR] = { 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60 };

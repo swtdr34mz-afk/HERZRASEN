@@ -119,7 +119,8 @@ public:
     Song song;                         /* (the message thread changes it under lock) */
     std::atomic<bool> songMode{false};
     std::atomic<int> songRowNow{0};    /* for the display */
-    std::atomic<int> songRows{0};      /* (how many rows: the display) */
+    std::atomic<int> songRows{0};
+    int rowPlaying = 0, rowPending = -1;  /* (audio thread: the song row that plays, the one picked for next) */      /* (how many rows: the display) */
     Song songCopy() const;             /* (a copy, under the lock: the menus) */
     void setSong(const Song &s, bool keepPlace = false);   /* keepPlace: an edit, the song plays on where it is */
     /* RESAMPLING: the main out, one pass of the pattern (from its next start), becomes a WAV in
@@ -134,7 +135,8 @@ public:
     /* MIDI TRACKS (per track: OFF / MIDI only / MIDI + sound, channel, root note); the panel writes, the engine
        copies them each block */
     std::array<std::atomic<int>, hz::NTR> midiMode{}, midiCh{}, midiNote{};
-    std::array<std::atomic<int>, hz::NTR> sliceAuto{};     /* the track's slices on the sample's hits (TRANSIENT) */
+    std::array<std::atomic<int>, hz::NTR> sliceAuto{};
+    std::array<std::atomic<int>, hz::NTR> lfoMicro{};      /* LFO 1 moves the track's micro timing */     /* the track's slices on the sample's hits (TRANSIENT) */
     void resetMidiTracks();
 
     /* ---- the kit: as it was loaded or saved (RELOAD brings it back), CONTROL ALL */

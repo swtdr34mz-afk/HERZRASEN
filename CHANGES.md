@@ -1,6 +1,9 @@
 # Changes
 
 ## Unreleased
+- New: stereo samples play in stereo (the width beside the voice, with its envelope).
+- New: a song row can play only part of its pattern (FUNC + MACRO, a row, Plays ... steps).
+- New: LFO 1 can move a track's micro timing (right click the track).
 - New: scales on the pads in KEYS mode (right click a pad), with FOLD.
 - New: the compressor can listen to one track (PRESET menu) - a sidechain duck, e.g. the kick pumping the rest.
 - New: pool sounds have names; saving one suggests a random name.

@@ -82,6 +82,23 @@ int main(int argc, char **argv)
         std::printf("live recording condition: %s (1:2 %d, FILL %d)\n", ok ? "passed" : "FAILED", ab, fl);
         fails += ok ? 0 : 1;
     }
+    {   /* SONG: a row with a length of 4 steps hands over to the next row after 4 steps */
+        proc.setInternalPlay(false);
+        for (int k = 0; k < 4; ++k) proc.processBlock(buf, midi);
+        Song sg; sg.rows.push_back({ 0, 1, 4 }); sg.rows.push_back({ 1, 1, 0 });
+        proc.setSong(sg);
+        proc.songMode.store(true);
+        proc.setInternalPlay(true);
+        int blocks = 0, stepsSeen = 0;
+        const int limit = (int)(48000.0 * 1.2 / 512.0);   /* 4 steps at 120 BPM: 0.5 s */
+        while (proc.curPat.load() != 1 && blocks < limit) { proc.processBlock(buf, midi); if (blocks == 2) stepsSeen = proc.patSteps.load(); ++blocks; }
+        const double sec = blocks * 512.0 / 48000.0;
+        const bool ok = proc.curPat.load() == 1 && stepsSeen == 4 && sec < 0.75;
+        std::printf("song row length: %s (row 1 for %.2f s, %d steps)\n", ok ? "passed" : "FAILED", sec, stepsSeen);
+        fails += ok ? 0 : 1;
+        proc.songMode.store(false);
+        proc.setSong(Song());
+    }
     {   /* MULTI MAP: channel 5 plays track 5 (and only it); off: the same note plays the selected track */
         proc.setInternalPlay(false);
         for (int k = 0; k < 40; ++k) proc.processBlock(buf, midi);

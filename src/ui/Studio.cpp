@@ -687,11 +687,13 @@ void addMidiMenu(juce::PopupMenu &m, HzProcessor &proc, int t)
     sl.addItem(1400, "Grid: equal slices", true, !sa);
     sl.addItem(1401, "Transient: one slice per hit in the sample", true, sa);
     m.addSubMenu(sa ? juce::String("Slices: transient") : juce::String("Slices: grid"), sl);
+    m.addItem(1410, "LFO 1 moves the micro timing (its depth: up to half a step)", true, proc.lfoMicro[(size_t)t].load() != 0);
 }
 bool midiMenuResult(HzProcessor &proc, int t, int r)
 {
     if (r >= 1000 && r <= 1002) proc.midiMode[(size_t)t].store(r - 1000);
     else if (r == 1400 || r == 1401) proc.sliceAuto[(size_t)t].store(r - 1400);
+    else if (r == 1410) proc.lfoMicro[(size_t)t].store(proc.lfoMicro[(size_t)t].load() ? 0 : 1);
     else if (r > 1100 && r <= 1116) proc.midiCh[(size_t)t].store(r - 1100);
     else if (r >= 1200 && r <= 1327) proc.midiNote[(size_t)t].store(r - 1200);
     else return false;

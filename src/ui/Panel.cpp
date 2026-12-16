@@ -1671,7 +1671,11 @@ void Panel::songMenu()
         rm.addItem(b + 4, "Insert " + patLabel(cur) + " before it", sg.rows.size() < 99);
         rm.addItem(b + 5, "Play " + patLabel(cur) + " here instead");
         rm.addItem(b + 6, "Delete the row");
-        m.addSubMenu(juce::String(r + 1).paddedLeft('0', 2) + "  " + patLabel(row.pat) + "  x" + juce::String(row.reps), rm);
+        juce::PopupMenu lm;
+        lm.addItem(30000 + r * 300, "The whole pattern", true, row.len == 0);
+        for (int l : {4, 8, 12, 16, 20, 24, 28, 32, 48, 64}) lm.addItem(30000 + r * 300 + l, juce::String(l) + " steps", true, row.len == l);
+        rm.addSubMenu(row.len > 0 ? "Plays " + juce::String(row.len) + " steps" : juce::String("Plays the whole pattern"), lm);
+        m.addSubMenu(juce::String(r + 1).paddedLeft('0', 2) + "  " + patLabel(row.pat) + "  x" + juce::String(row.reps) + (row.len > 0 ? "  " + juce::String(row.len) + " st" : juce::String()), rm);
     }
     m.addSeparator();
     m.addItem(1, "Add " + patLabel(cur) + " at the end", sg.rows.size() < 99);
@@ -1684,6 +1688,11 @@ void Panel::songMenu()
         if (res == 1) rows.push_back({ cur, 1 });
         else if (res == 2) { proc.songMode.store(!proc.songMode.load()); return; }
         else if (res == 3) rows.clear();
+        else if (res >= 30000) {
+            const int r = (res - 30000) / 300, l = (res - 30000) % 300;
+            if (r < 0 || r >= (int)rows.size()) return;
+            rows[(size_t)r].len = l;
+        }
         else if (res >= 1000) {
             if (!s.edit((res - 1000) / 10, (res - 1000) % 10, cur)) return;
         }
