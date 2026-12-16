@@ -118,6 +118,7 @@ Engine::Engine()
     for (int i = 0; i < NBUILTIN; ++i) {
         builtin[(size_t)i] = std::make_unique<SampleData>();
         makeBuiltin(i, *builtin[(size_t)i]);
+        findOnsets(*builtin[(size_t)i]);
         slot[1 + i].store(builtin[(size_t)i].get());
     }
     for (int i = 1 + NBUILTIN; i < NSLOT; ++i) slot[i].store(nullptr);
@@ -393,8 +394,7 @@ void Engine::trigger(int track, float vel, int note, float lenSec, const Step *s
         v.sOn = v.smp && !v.smp->d.empty();
         if (v.sOn) {
             float a = eff(v, TP_S_STA), b = eff(v, TP_S_END);
-            const int slc = choiceIndex(eff(v, TP_X_SLC), 7);
-            if (slc > 0) { const int ns = 1 << slc, i = choiceIndex(eff(v, TP_X_SLI), 64) % ns; a = (float)i / ns; b = (float)(i + 1) / ns; }
+            sliceRange(v, a, b);
             v.spos = (double)(b >= a ? a : b) * (double)(v.smp->d.size() - 1);
             if (b < a) v.spos = (double)a * (double)(v.smp->d.size() - 1);
         }
@@ -435,6 +435,29 @@ PoolSound Engine::soundOf(int track, const Step *s) const
     if (s) for (const auto &l : s->lock) if (l.p < NLOCKABLE) ps.v[l.p] = l.v;
     std::snprintf(ps.name, sizeof ps.name, "%s %s", TR_SHORT[track], MACH_NAME[ps.mach]);
     return ps;
+}
+
+/* SLC/SLI: the slice that plays, as start and end (0..1); a grid, or the sample's hits (TRANSIENT, per track) */
+void sliceBounds(const SampleData *s, bool onHits, int slc, int sel, float &a, float &b)
+{
+    if (slc <= 0) return;
+    int ns = 1 << slc;
+    if (onHits && s != nullptr && s->onsets.size() > 1) {
+        const auto &o = s->onsets;
+        ns = std::min(ns, (int)o.size());
+        const int i = sel % ns;
+        a = o[(size_t)i];
+        b = i + 1 < (int)o.size() ? o[(size_t)i + 1] : 1.0f;
+        return;
+    }
+    const int i = sel % ns;
+    a = (float)i / ns;
+    b = (float)(i + 1) / ns;
+}
+void Engine::sliceRange(const Voice &v, float &a, float &b) const
+{
+    sliceBounds(v.smp, v.track >= 0 && v.track < NTR && sliceAuto[v.track] != 0,
+                choiceIndex(eff(v, TP_X_SLC), 7), choiceIndex(eff(v, TP_X_SLI), 64), a, b);
 }
 
 float Engine::eff(const Voice &v, int p) const
@@ -553,8 +576,7 @@ void Engine::voiceBlock(Voice &v)
     if (v.sOn && v.smp) {
         const double n = (double)v.smp->d.size() - 1;
         float a = eff(v, TP_S_STA), e = eff(v, TP_S_END);
-        const int slc = choiceIndex(eff(v, TP_X_SLC), 7);
-        if (slc > 0) { const int ns = 1 << slc, i = choiceIndex(eff(v, TP_X_SLI), 64) % ns; a = (float)i / ns; e = (float)(i + 1) / ns; }
+        sliceRange(v, a, e);
         b.sRev2 = e < a;
         b.sA = (double)std::min(a, e) * n;
         b.sB = (double)std::max(a, e) * n;
@@ -966,4 +988,44 @@ void Engine::fxBlock(float *L, float *R, int n, double bpm)
     mainLevel.store(std::max(pk, mainLevel.load() * 0.85f));
     gainReduction.store(std::max(grMax, gainReduction.load() * 0.9f));
 }
+/* the hits in a sample: its loudness in 5 ms steps (log), a hit where it jumps by 9 dB or more above the last
+   30 ms and is not just quiet noise; at least 40 ms apart, at most 64, the first always at the start */
+void findOnsets(SampleData &s)
+{
+    s.onsets.clear();
+    s.onsets.push_back(0.0f);
+    const size_t n = s.d.size();
+    const int hop = std::max(1, (int)(s.rate * 0.005f));
+    const size_t nh = n / (size_t)hop;
+    if (nh < 4) return;
+    std::vector<float> db(nh);
+    float peak = 1.0e-9f;
+    for (size_t h = 0; h < nh; ++h) {
+        double e = 0.0;
+        for (int k = 0; k < hop; ++k) { const float x = s.d[h * (size_t)hop + (size_t)k]; e += (double)x * x; }
+        const float rms = (float)std::sqrt(e / hop) + 1.0e-9f;
+        peak = std::max(peak, rms);
+        db[h] = 20.0f * std::log10(rms);
+    }
+    const float floorDb = 20.0f * std::log10(peak) - 40.0f;     /* quieter than this: no hit */
+    const size_t gap = (size_t)std::max(1.0f, 0.040f / 0.005f), look = 6;
+    size_t last = 0;
+    for (size_t h = 1; h < nh && s.onsets.size() < 64; ++h) {
+        if (db[h] < floorDb || h - last < gap) continue;
+        float before = db[h - 1];
+        for (size_t k = 2; k <= look && k <= h; ++k) before = std::min(before, db[h - k]);
+        if (db[h] - before < 9.0f) continue;
+        /* the hit's start: the first sample clearly above the quiet before it */
+        const float thr = 1.4f * std::pow(10.0f, (before + 6.0f) / 20.0f);
+        size_t pos = h * (size_t)hop;
+        for (size_t i = (h - 1) * (size_t)hop; i < std::min(n, (h + 1) * (size_t)hop); ++i)
+            if (std::fabs(s.d[i]) > thr) { pos = i; break; }
+        pos = pos > 64 ? pos - 64 : 0;                          /* a little before it: the attack stays whole */
+        if (pos <= (size_t)(s.onsets.back() * (float)(n - 1)) + gap * (size_t)hop / 2) { last = h; continue; }
+        s.onsets.push_back((float)pos / (float)(n - 1));
+        last = h;
+    }
+}
+
 } // namespace hz
+

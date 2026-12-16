@@ -103,6 +103,7 @@ public:
     /* MIDI TRACKS (per track: OFF / MIDI only / MIDI + sound, channel, root note); the panel writes, the engine
        copies them each block */
     std::array<std::atomic<int>, hz::NTR> midiMode{}, midiCh{}, midiNote{};
+    std::array<std::atomic<int>, hz::NTR> sliceAuto{};     /* the track's slices on the sample's hits (TRANSIENT) */
     void resetMidiTracks();
 
     /* ---- the kit: as it was loaded or saved (RELOAD brings it back), CONTROL ALL */

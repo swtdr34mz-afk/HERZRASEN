@@ -220,6 +220,7 @@ void HzProcessor::setChain(const std::vector<int> &c)
 
 void HzProcessor::resetMidiTracks()
 {
+    for (int i = 0; i < NTR; ++i) sliceAuto[(size_t)i].store(0);
     for (int i = 0; i < NTR; ++i) { midiMode[(size_t)i].store(0); midiCh[(size_t)i].store(i + 1); midiNote[(size_t)i].store(60); }
 }
 
@@ -548,6 +549,7 @@ void HzProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuffe
     };
     for (int i = 0; i < NTR; ++i) {
         e.midiMode[i] = (uint8_t)midiMode[(size_t)i].load();
+        e.sliceAuto[i] = (uint8_t)sliceAuto[(size_t)i].load();
         e.midiCh[i] = (uint8_t)juce::jlimit(1, 16, midiCh[(size_t)i].load());
         e.midiNote[i] = (uint8_t)juce::jlimit(0, 127, midiNote[(size_t)i].load());
     }
@@ -641,6 +643,7 @@ int HzProcessor::loadSample(const juce::File &f, int slot)
     }
     for (float &s : sd->d) s *= 0.79f / pk;
     sd->rate = (float)r->sampleRate;
+    findOnsets(*sd);
     sd->name = f.getFileNameWithoutExtension().toUpperCase().substring(0, 12).toStdString();
     sampleStore.push_back(sd);
     samplePath[slot] = f.getFullPathName();
@@ -764,6 +767,9 @@ juce::ValueTree HzProcessor::projectTree() const
         juce::StringArray mt;
         for (int i = 0; i < NTR; ++i) mt.add(juce::String(midiMode[(size_t)i].load()) + ":" + juce::String(midiCh[(size_t)i].load()) + ":" + juce::String(midiNote[(size_t)i].load()));
         t.setProperty("midiTracks", mt.joinIntoString(","), nullptr);
+        juce::String sa;
+        for (int i = 0; i < NTR; ++i) sa << (sliceAuto[(size_t)i].load() ? "1" : "0");
+        t.setProperty("sliceAuto", sa, nullptr);
     }
     t.setProperty("scenes", blob(scene, sizeof scene), nullptr);
     t.setProperty("perf", blob(perf, sizeof perf), nullptr);
@@ -820,6 +826,8 @@ void HzProcessor::loadProject(const juce::ValueTree &t)
             midiCh[(size_t)i].store(juce::jlimit(1, 16, f[1].getIntValue()));
             midiNote[(size_t)i].store(juce::jlimit(0, 127, f[2].getIntValue()));
         }
+        const juce::String sa = t.getProperty("sliceAuto").toString();
+        for (int i = 0; i < NTR; ++i) sliceAuto[(size_t)i].store(i < sa.length() && sa[i] == '1' ? 1 : 0);
     }
     if (!unblob(t.getProperty("scenes").toString(), scene, sizeof scene))
         for (auto &s : scene) for (auto &tr_ : s) for (float &x : tr_) x = NaNf;

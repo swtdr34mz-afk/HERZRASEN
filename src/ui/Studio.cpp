@@ -681,10 +681,17 @@ void addMidiMenu(juce::PopupMenu &m, HzProcessor &proc, int t)
     mm.addSubMenu("Root note " + juce::MidiMessage::getMidiNoteName(nt, true, true, 3), nm, mode != 0);
     m.addSeparator();
     m.addSubMenu(mode == 0 ? juce::String("MIDI out: off") : "MIDI out: ch " + juce::String(ch), mm);
+    /* SLICES: on a grid or on the sample's hits (ids 1400+) */
+    const bool sa = proc.sliceAuto[(size_t)t].load() != 0;
+    juce::PopupMenu sl;
+    sl.addItem(1400, "Grid: equal slices", true, !sa);
+    sl.addItem(1401, "Transient: one slice per hit in the sample", true, sa);
+    m.addSubMenu(sa ? juce::String("Slices: transient") : juce::String("Slices: grid"), sl);
 }
 bool midiMenuResult(HzProcessor &proc, int t, int r)
 {
     if (r >= 1000 && r <= 1002) proc.midiMode[(size_t)t].store(r - 1000);
+    else if (r == 1400 || r == 1401) proc.sliceAuto[(size_t)t].store(r - 1400);
     else if (r > 1100 && r <= 1116) proc.midiCh[(size_t)t].store(r - 1100);
     else if (r >= 1200 && r <= 1327) proc.midiNote[(size_t)t].store(r - 1200);
     else return false;

@@ -40,13 +40,16 @@ int main(int argc, char **argv)
         juce::MemoryBlock mb;
         proc.mutes.store(0b101u);   /* the mutes and solos travel with the project */
         proc.solos.store(0b1000u);
+        proc.sliceAuto[3].store(1);  /* and a track's transient slicing */
         proc.getStateInformation(mb);
         HzProcessor b;
         b.setStateInformation(mb.getData(), (int)mb.getSize());
         const bool same = !b.patternEmpty(0) && std::fabs(b.value(hz::gidx(hz::G_TEMPO)) - proc.value(hz::gidx(hz::G_TEMPO))) < 1e-4f
-                          && b.mutes.load() == 0b101u && b.solos.load() == 0b1000u;
+                          && b.mutes.load() == 0b101u && b.solos.load() == 0b1000u
+                          && b.sliceAuto[3].load() == 1 && b.sliceAuto[2].load() == 0;
         proc.mutes.store(0);
         proc.solos.store(0);
+        proc.sliceAuto[3].store(0);
         std::printf("state round trip: %s\n", same ? "passed" : "FAILED");
         fails += same ? 0 : 1;
     }
