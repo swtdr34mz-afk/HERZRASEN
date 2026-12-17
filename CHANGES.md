@@ -1,6 +1,7 @@
 # Changes
 
 ## Unreleased
+- D4WN: samples dragged from its sample browser onto HERZRASEN land on the selected track; with locks or conditions in the pattern, D4WN lets HERZRASEN play it itself so they are heard.
 
 ## 1.0.22
 - PANEL view: the running light is clearly visible again - the step key the sequencer is on lights up from inside

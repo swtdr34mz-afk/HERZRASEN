@@ -6,6 +6,7 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "SwtdLink.h"
 #include <cstdio>
 
 int main(int argc, char **argv)
@@ -158,6 +159,33 @@ int main(int argc, char **argv)
         ok = ok && seen.size() > 20;
         std::printf("random names: %s (%d different)\n", ok ? "passed" : "FAILED", seen.size());
         fails += ok ? 0 : 1;
+    }
+    {   /* SWTD Link: extras=1 once a step has a lock (D4WN then hands the playing back); a host's sample (hostSample)
+           lands on the voice its note names, or on the selected one */
+        proc.editCurrent([](hz::Pattern &p) { p.t[4] = hz::TrackSeq(); p.t[4].s[0].type = hz::TRIG_NOTE; }, "TEST");
+        auto linkOf = [&] { juce::MemoryBlock mb; proc.getStateInformation(mb); auto x = juce::AudioProcessor::getXmlFromBinary(mb.getData(), (int)mb.getSize()); return juce::ValueTree::fromXml(*x); };
+        bool plain = true;
+        for (int tr = 0; tr < hz::NTR; ++tr) for (auto &st : proc.current().t[tr].s) if (st.type != hz::TRIG_NONE && (st.cond != hz::C_NONE || st.micro || st.retrig || st.note != 127 || st.slide)) plain = false;
+        const bool before = swtd::link::hasExtras(linkOf());
+        proc.editCurrent([](hz::Pattern &p) { p.t[4].s[0].setLock(hz::TP_F_FRQ, 0.2f); }, "TEST");
+        auto st = linkOf();
+        const bool after = swtd::link::hasExtras(st);
+        auto f = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("hzhost.wav");
+        {
+            juce::WavAudioFormat wav; juce::AudioBuffer<float> b(1, 2400);
+            for (int i = 0; i < 2400; ++i) b.setSample(0, i, 0.5f * std::sin(i * 0.1f));
+            std::unique_ptr<juce::OutputStream> os(f.createOutputStream().release());
+            std::unique_ptr<juce::AudioFormatWriter> w(wav.createWriterFor(os.get(), 48000.0, 1, 24, {}, 0)); os.release();
+            w->writeFromAudioSampleBuffer(b, 0, 2400);
+        }
+        st.setProperty(swtd::link::sampleInProperty(st), swtd::link::sampleInValue(hz::TR_NOTE[6], f), nullptr);
+        if (auto x = st.createXml()) { juce::MemoryBlock mb; juce::AudioProcessor::copyXmlToBinary(*x, mb); proc.setStateInformation(mb.getData(), (int)mb.getSize()); }
+        const int slot = hz::choiceIndex(proc.value(hz::pidx(6, hz::TP_S_SMP)), hz::NSLOT);
+        const bool landed = slot > 0 && proc.samplePath[slot] == f.getFullPathName();
+        const bool ok = (plain ? !before : true) && after && landed && swtd::link::sampleInProperty(st) == "hostSample";
+        std::printf("swtd link: %s (extras %d -> %d, host sample on LT: %d)\n", ok ? "passed" : "FAILED", (int)before, (int)after, (int)landed);
+        fails += ok ? 0 : 1;
+        f.deleteFile();
     }
     /* the state: out and back in, the same */
     {
