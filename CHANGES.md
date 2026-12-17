@@ -1,6 +1,7 @@
 # Changes
 
 ## Unreleased
+- Windows: the plugin no longer needs the Visual C++ runtime installed – fixes HERZRASEN not showing up in some DAWs (e.g. Ableton Live on Windows 10).
 
 ## 1.1
 - D4WN: samples dragged from its sample browser onto HERZRASEN land on the selected track; with locks or conditions in the pattern, D4WN lets HERZRASEN play it itself so they are heard.
