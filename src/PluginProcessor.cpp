@@ -848,6 +848,18 @@ int HzProcessor::makeChain(const juce::StringArray &files, int track)
     return (int)parts.size();
 }
 
+/* a sound file onto a track: into a free slot, the track plays it (level up if it was quiet). -1: not a sound file */
+int HzProcessor::loadSampleToTrack(const juce::File &f, int tr)
+{
+    const int slotI = loadSample(f);
+    if (slotI < 0) return -1;
+    tr = juce::jlimit(0, NTR - 1, tr);
+    setValue(hz::pidx(tr, hz::TP_S_SMP), hz::choiceValue(slotI, hz::NSLOT));
+    setValue(hz::pidx(tr, hz::TP_S_LEV), juce::jmax(value(hz::pidx(tr, hz::TP_S_LEV)), 0.8f));
+    selTrack.store(tr);
+    return slotI;
+}
+
 juce::String HzProcessor::slotName(int slot) const
 {
     if (slot <= 0) return "OFF";
@@ -1116,6 +1128,7 @@ void HzProcessor::getStateInformation(juce::MemoryBlock &destData)
             if (d.track >= 0 && d.track < NTR) vs[(size_t)d.track].params.add(d.name);
         const juce::SpinLock::ScopedLockType l(lock);
         const auto &pat = pats[(size_t)juce::jlimit(0, NPAT - 1, curPat.load())];
+        bool extras = false;   /* locks, conditions, retrigs, notes, micro timing: what a host playing notes cannot play */
         for (int tr = 0; tr < NTR; ++tr) {
             auto &ts = pat.t[tr];
             auto &v = vs[(size_t)tr];
@@ -1123,10 +1136,15 @@ void HzProcessor::getStateInformation(juce::MemoryBlock &destData)
             for (int st = 0; st < v.length; ++st) {
                 auto &x = ts.s[st];
                 v.steps.push_back(x.type == hz::TRIG_NOTE && !x.mute ? (x.vel <= 127 ? juce::jmax(1, (int)x.vel) : 100) : 0);
+                if (x.type == hz::TRIG_NONE) continue;
+                if (x.cond != hz::C_NONE || x.retrig || x.micro != 0 || x.note != 127 || x.slide) extras = true;
+                for (const auto &lk : x.lock) if (lk.p != 255) extras = true;
             }
         }
         swtd::link::write(t, vs, "daw");
         swtd::link::seqView(t, "view", "1");
+        swtd::link::extras(t, extras);
+        swtd::link::sampleIn(t, "hostSample");
     }
     if (auto xml = t.createXml()) copyXmlToBinary(*xml, destData);
 }
@@ -1148,6 +1166,14 @@ void HzProcessor::setStateInformation(const void *data, int sizeInBytes)
         currentPreset.store((int)t.getProperty("preset", 0));
         mutes.store((uint32_t)(int)t.getProperty("mutes", 0));
         solos.store((uint32_t)(int)t.getProperty("solos", 0));
+        /* SWTD Link: a host handed a sound file (dragged from its sample browser onto this window): into that voice */
+        if (const juce::String hs = t.getProperty("hostSample").toString(); hs.isNotEmpty()) {
+            const int note = hs.upToFirstOccurrenceOf("|", false, false).getIntValue();
+            const juce::File f(hs.fromFirstOccurrenceOf("|", false, false));
+            int tr = selTrack.load();
+            for (int k = 0; k < NTR; ++k) if (hz::TR_NOTE[k] == note) tr = k;
+            loadSampleToTrack(f, tr);
+        }
     }
 }
 

@@ -1830,11 +1830,8 @@ void Panel::filesDropped(const juce::StringArray &files, int x, int y)
         message("CHAIN ON " + juce::String(TR_SHORT[t]), juce::String(n) + " SOUNDS, SLI PICKS");
         return;
     }
-    const int slotI = proc.loadSample(juce::File(files[0]));
+    const int slotI = proc.loadSampleToTrack(juce::File(files[0]), t);
     if (slotI < 0) { message("NOT A SOUND FILE"); return; }
-    proc.setValue(pidx(t, TP_S_SMP), choiceValue(slotI, NSLOT));
-    proc.setValue(pidx(t, TP_S_LEV), juce::jmax(proc.value(pidx(t, TP_S_LEV)), 0.8f));
-    proc.selTrack.store(t);
     message("SAMPLE ON " + juce::String(TR_SHORT[t]), proc.slotName(slotI));
 }
 
