@@ -1,6 +1,7 @@
 # Changes
 
 ## Unreleased
+- In D4WN (DAW mode) the pattern stays the same on both sides: what D4WN's BEAT plays shows up on the panel and in SEQ
 
 ## 1.0.23
 - In a DAW (D4WN) that plays the pattern itself (DAW mode), the running light and the playing step follow the host again in the PANEL, SEQ and SOUND views

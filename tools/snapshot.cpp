@@ -6,6 +6,7 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "SwtdLink.h"
 #include <cstdio>
 
 int main(int argc, char **argv)
@@ -243,6 +244,20 @@ int main(int argc, char **argv)
         const bool ok = proc.showsPlay() && st == 5 && !proc.playing();
         std::printf("DAW mode running light: %s (step %d)\n", ok ? "passed" : "FAILED", st + 1);
         fails += ok ? 0 : 1;
+        /* the host sends what it plays (SWTD Link host steps): CP on 5 and 13, the own pattern follows */
+        {
+            std::vector<int> st(16, 0);
+            st[4] = 100; st[12] = 90;
+            juce::MidiBuffer hm;
+            hm.addEvent(swtd::link::hostSteps(hz::TR_NOTE[3], st), 0);
+            proc.processBlock(buf, hm);
+            const auto pt = proc.pattern(proc.curPat.load());
+            const auto &cp = pt.t[3];
+            const bool ok2 = cp.length == 16 && cp.s[4].type == hz::TRIG_NOTE && cp.s[12].type == hz::TRIG_NOTE && cp.s[12].vel == 90
+                          && cp.s[0].type != hz::TRIG_NOTE;
+            std::printf("host steps: %s\n", ok2 ? "passed" : "FAILED");
+            fails += ok2 ? 0 : 1;
+        }
         proc.setPlayHead(nullptr);
         proc.dawMode.store(false);
         proc.processBlock(buf, midi);
