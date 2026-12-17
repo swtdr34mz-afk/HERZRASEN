@@ -1,6 +1,7 @@
 # Changes
 
 ## Unreleased
+- PANEL view: the running light is clearly visible again - the step key the sequencer is on lights up from inside
 
 ## 1.0.21
 - New: sampling from the input. Switch on the side-chain input in the DAW (or pick the input in the standalone app), right click a track in SEQ, Sample the input: 4-64 steps from the pattern's next start become the track's sample.

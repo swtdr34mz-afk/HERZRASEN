@@ -627,6 +627,21 @@ struct Panel::StepKey : juce::Component
                 g.fillPath(d);
             } else glowPath(g, fr, held ? juce::Colours::white : PURPLE, held ? 1.0f : 0.9f, 1.8f);
         }
+        /* the running light: the key the sequencer is on lights up from inside, like the hardware's step LEDs
+           (a soft glow that stays inside the key's own component, a hot core, the number white) */
+        if (play && !dim) {
+            const auto face = box.reduced(4.0f);
+            juce::ColourGradient lit(juce::Colours::white.withAlpha(0.85f), ctr.x, ctr.y - 2.0f, PURPLE.withAlpha(0.0f), face.getRight(), face.getBottom(), true);
+            lit.addColour(0.35, PURPLE_HOT.withAlpha(0.75f));
+            lit.addColour(0.75, PURPLE.withAlpha(0.35f));
+            g.setGradientFill(lit);
+            g.fillRoundedRectangle(face, 6.0f);
+            juce::Path halo;
+            halo.addRoundedRectangle(box.expanded(2.0f), 8.0f);
+            glowPath(g, halo, PURPLE_HOT, 1.0f, 2.2f);
+            g.setColour(juce::Colours::white);
+            g.fillPath(p);
+        }
         if (locks) {   /* the step has parameter locks: a dot in its corner */
             g.setColour(PURPLE_HOT);
             g.fillEllipse(box.getRight() - 15.0f, box.getY() + 9.0f, 5.0f, 5.0f);
