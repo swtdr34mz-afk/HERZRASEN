@@ -1,6 +1,8 @@
 # Changes
 
 ## Unreleased
+
+## 1.0.24
 - In D4WN (DAW mode) the pattern stays the same on both sides: what D4WN's BEAT plays shows up on the panel and in SEQ
 
 ## 1.0.23
