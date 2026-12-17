@@ -362,6 +362,29 @@ void HzProcessor::prepareToPlay(double sampleRate, int block)
 
 void HzProcessor::handleMidi(const juce::MidiMessage &m)
 {
+    /* SWTD Link, host -> machine: the host (D4WN in DAW mode) plays the pattern itself and sends what it plays, one
+       track at a time - the own pattern follows, so the panel and the running light show what plays */
+    {
+        int note = 0, len = 0, v[NSTEP];
+        if (swtd::link::readHostSteps(m, note, len, v, NSTEP)) {
+            int tr = -1;
+            for (int i = 0; i < NTR; ++i) if (hz::TR_NOTE[i] == note) { tr = i; break; }
+            if (tr < 0) return;
+            const juce::SpinLock::ScopedTryLockType l(lock);
+            if (!l.isLocked()) return;   /* the host sends again when it still differs */
+            auto &ts = pats[(size_t)juce::jlimit(0, NPAT - 1, curPat.load())].t[tr];
+            ts.length = (uint8_t)juce::jlimit(1, (int)NSTEP, len);
+            for (int st = 0; st < len; ++st) {
+                auto &x = ts.s[st];
+                const bool on = x.type == hz::TRIG_NOTE && !x.mute;
+                if (v[st] > 0 && !on) { x.type = hz::TRIG_NOTE; x.mute = 0; }
+                if (v[st] > 0) x.vel = (uint8_t)(v[st] == 100 && x.vel == 255 ? 255 : v[st]);
+                if (v[st] == 0 && on) x.type = hz::TRIG_NONE;
+            }
+            ++patVersion;
+            return;
+        }
+    }
     if (m.isController() && m.getControllerNumber() >= 16 && m.getControllerNumber() <= 23) {
         /* CC 16-23: the eight encoders, whatever page the panel shows */
         const int p = encParam[(size_t)(m.getControllerNumber() - 16)].load();
