@@ -15,6 +15,7 @@
 #pragma once
 #include "Params.h"
 #include <array>
+#include <cmath>
 #include <atomic>
 #include <cstdint>
 #include <memory>
@@ -226,6 +227,13 @@ public:
     float lfoMicroVal[NTR] = {};
     long lmK[NTR][4] = {}; float lmV[NTR][4] = {};                /* the compressor listens to this track (-1: the whole mix) - a sidechain duck */           /* the LFOs' RND wave glides from value to value instead of stepping */
     int stepIndex(int track, long k) const;    /* 1: the slices sit on the sample's hits, not on a grid */
+    /* the step a track is on at a host position (in beats) - for the running light while a host (D4WN) plays the
+       pattern itself and the own sequencer is quiet (DAW mode) */
+    int stepAt(int track, double ppq) const
+    {
+        const double stepLen = 0.25 / SPEED_VALUES[std::min<int>(pat.t[track].speed, 6)];
+        return stepIndex(track, (long)std::floor(ppq / stepLen + 1.0e-9));
+    }
     uint8_t midiCh[NTR] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 };
     uint8_t midiNote[NTR] = { 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60 };
     struct MidiOut { int pos; uint8_t ch, note, vel; float lenSec; };
