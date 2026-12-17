@@ -171,6 +171,9 @@ public:
     void hit(int track, float vel, int note = 0);   /* a pad, now (the audio thread plays it at the next block) */
     void setInternalPlay(bool on);
     bool playing() const { return hostPlaying.load() || internalPlay.load(); }
+    /* what the panel shows as playing: also the host playing the pattern in DAW mode (the running light) */
+    bool showsPlay() const { return playing() || dawFollow.load(); }
+    std::atomic<bool> dawFollow{false};
     std::atomic<bool> internalPlay{false}, hostPlaying{false};
     std::atomic<bool> ownTempo{false};              /* TAP or the TEMPO knob was used: its own tempo while the host is stopped (FUNC + TAP: the host's again) */
     std::atomic<bool> multiMap{false};

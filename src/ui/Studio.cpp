@@ -89,7 +89,7 @@ void Studio::timerCallback()
     bool flashing = false;
     for (int t = 0; t < NTR; ++t) flashing = flashing || now < flashUntil[t] + 40;
     const int ver = proc.patternVersion();
-    if (proc.playing() || flashing || ver != lastVer || isMouseOverOrDragging(true) || tick % 10 == 0) repaint();
+    if (proc.showsPlay() || flashing || ver != lastVer || isMouseOverOrDragging(true) || tick % 10 == 0) repaint();
     lastVer = ver;
 }
 
@@ -169,7 +169,7 @@ void Studio::paint(juce::Graphics &g)
         g.setColour(solo ? YEL : DIMT); g.drawText("S", sr, juce::Justification::centred);
         if (!padsView) {
             const auto &ts = p.t[t];
-            const int playing = proc.playing() ? proc.stepNow[t].load() : -1;
+            const int playing = proc.showsPlay() ? proc.stepNow[t].load() : -1;
             for (int i = 0; i < 16; ++i) {
                 const int s = page * 16 + i;
                 auto r = cellR(t, i);

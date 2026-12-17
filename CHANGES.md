@@ -3,6 +3,18 @@
 ## Unreleased
 - D4WN: samples dragged from its sample browser onto HERZRASEN land on the selected track; with locks or conditions in the pattern, D4WN lets HERZRASEN play it itself so they are heard.
 
+## 1.0.26
+- FUNC + PAGE works like on the hardware: each press adds a page (16, 32, 48, 64 steps), the next one goes back to 16 - for the whole pattern, and more PAGE clicks within 2 seconds go on
+
+## 1.0.25
+- SEQ view in DAW mode (D4WN plays the pattern): the running light moves smoothly on every step, not only a few times a second
+
+## 1.0.24
+- In D4WN (DAW mode) the pattern stays the same on both sides: what D4WN's BEAT plays shows up on the panel and in SEQ
+
+## 1.0.23
+- In a DAW (D4WN) that plays the pattern itself (DAW mode), the running light and the playing step follow the host again in the PANEL, SEQ and SOUND views
+
 ## 1.0.22
 - PANEL view: the running light is clearly visible again - the step key the sequencer is on lights up from inside
 
