@@ -1,5 +1,10 @@
 # HANDOFF - HERZRASEN (in the spirit of the Analog Rytm MKII)
 
+## Stand (17.12.2026)
+- 1.0.21 draußen (alles aus #26–#28), Homepage-Manual nachgezogen.
+- Drag & Drop geprüft: snapshot legt eine WAV aufs HT-Pad (landet als Sample) und eine Textdatei (abgelehnt). Der D4WN-Sample-Browser zieht eine Datei als normalen Datei-Drag (performExternalDragDropOfFiles) – der echte Drag zwischen D4WN und dem eingebetteten HERZRASEN-Fenster ist hier nicht testbar (kein Bildschirm), Tom testet kurz.
+- Offen: Song-Zeile mit Start-Step; Sidechain-Eingang in echten DAWs prüfen (Discord).
+
 ## Stand (16.12.2026, später)
 - Abgleich mit OS 1.74 + Elektronauts-Wunschliste gemacht. Gebaut:
   - PR #25: Page-Loop (PAGE halten), Lock-Lichter auf den Seitentasten, Szenen-Mutes (Rechtsklick Szenen-Pad), Accent als Ghost, LFO-RND-Glide.

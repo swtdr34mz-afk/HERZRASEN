@@ -24,6 +24,7 @@ public:
     bool keyPressed(const juce::KeyPress &k) override;
     bool isInterestedInFileDrag(const juce::StringArray &files) override;
     void filesDropped(const juce::StringArray &files, int x, int y) override;
+    juce::Rectangle<int> padBounds(int i) const;   /* (the snapshot's drop check) */
     void paintLocks(int stepKey);
     void modeMenu(int i);           /* FUNC + a mode key: SOUND, TRACK, PATTERN, SONG */
     void songMenu();
