@@ -1,6 +1,8 @@
 # Changes
 
 ## Unreleased
+
+## 1.0.25
 - SEQ view in DAW mode (D4WN plays the pattern): the running light moves smoothly on every step, not only a few times a second
 
 ## 1.0.24
