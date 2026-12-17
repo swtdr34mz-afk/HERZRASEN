@@ -1,6 +1,7 @@
 # Changes
 
 ## Unreleased
+- FUNC + PAGE works like on the hardware: each press adds a page (16, 32, 48, 64 steps), the next one goes back to 16 - for the whole pattern, and more PAGE clicks within 2 seconds go on
 
 ## 1.0.25
 - SEQ view in DAW mode (D4WN plays the pattern): the running light moves smoothly on every step, not only a few times a second

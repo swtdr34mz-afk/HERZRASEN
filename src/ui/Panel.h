@@ -83,6 +83,7 @@ public:
     void turn(int k, float delta, bool fine, bool all);
     void resetSlot(int k);
     bool func(const juce::ModifierKeys &m) const { return funcLatch || funcHold || m.isShiftDown(); }
+    double lengthRunUntil = 0.0;               /* FUNC + PAGE: more PAGE clicks within 2 s go on lengthening */
     bool funcHold = false;                     /* FUNC held long: it stays on for every key until FUNC is pressed again */
     juce::Component *fnKey = nullptr, *rtKey = nullptr;
     bool soloPads = false;                     /* MUTE mode: the pads solo (REPEAT) */

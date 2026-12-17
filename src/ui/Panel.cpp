@@ -1181,11 +1181,20 @@ void Panel::build()
     auto *pg = key(1491.0f, 803.0f, 58.0f, 40.0f, "PAGE");
     pg->onDown = [this](const juce::ModifierKeys &m) {
         const int pages = juce::jmax(1, (trackLength() + 15) / 16);
-        if (func(m)) {   /* FUNC + PAGE: the track's length in whole pages (16, 32, 48, 64) */
-            const int t = sel();
-            proc.editCurrent([&](Pattern &p) { p.t[t].length = (uint8_t)(p.t[t].length >= 64 ? 16 : ((p.t[t].length / 16) + 1) * 16); });
-            message("LENGTH", juce::String(trackLength()) + " STEPS");
+        const double nowMs = juce::Time::getMillisecondCounterHiRes();
+        if (func(m) || nowMs < lengthRunUntil) {   /* FUNC + PAGE, as on the hardware: the pattern's length in whole
+                            pages, each press one more - 16, 32, 48, 64, then 16 again, all tracks together. With the
+                            mouse FUNC can't be held while PAGE is clicked: PAGE pressed again within 2 s goes on */
+            lengthRunUntil = nowMs + 2000.0;
             funcLatch = false;
+            const int t = sel();
+            proc.editCurrent([&](Pattern &p) {
+                const int now = p.t[t].length;
+                const int next = now >= 64 ? 16 : ((now + 15) / 16 + (now % 16 == 0 ? 1 : 0)) * 16;
+                for (auto &tr : p.t) tr.length = (uint8_t)juce::jlimit(16, 64, next);
+            }, "LENGTH");
+            stepPage = 0;
+            message("LENGTH", juce::String(trackLength()) + " STEPS  (" + juce::String(trackLength() / 16) + " PAGES)");
             return;
         }
         pageDownAt = juce::Time::getMillisecondCounterHiRes();
