@@ -1,6 +1,8 @@
 # Changes
 
 ## Unreleased
+
+## 1.0.26
 - FUNC + PAGE works like on the hardware: each press adds a page (16, 32, 48, 64 steps), the next one goes back to 16 - for the whole pattern, and more PAGE clicks within 2 seconds go on
 
 ## 1.0.25
