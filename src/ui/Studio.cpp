@@ -89,7 +89,7 @@ void Studio::timerCallback()
     bool flashing = false;
     for (int t = 0; t < NTR; ++t) flashing = flashing || now < flashUntil[t] + 40;
     const int ver = proc.patternVersion();
-    if (proc.playing() || flashing || ver != lastVer || isMouseOverOrDragging(true) || tick % 10 == 0) repaint();
+    if (proc.showsPlay() || flashing || ver != lastVer || isMouseOverOrDragging(true) || tick % 10 == 0) repaint();
     lastVer = ver;
 }
 
