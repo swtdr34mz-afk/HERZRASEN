@@ -1,6 +1,7 @@
 # Changes
 
 ## Unreleased
+- SEQ view in DAW mode (D4WN plays the pattern): the running light moves smoothly on every step, not only a few times a second
 
 ## 1.0.23
 - In a DAW (D4WN) that plays the pattern itself (DAW mode), the running light and the playing step follow the host again in the PANEL, SEQ and SOUND views
