@@ -2036,7 +2036,7 @@ void Panel::poll()
         } else {
             dim = s >= ts.length;
             kind = s < NSTEP ? ts.s[s].type : 0;
-            play = proc.playing() && proc.stepNow[t].load() == s;
+            play = proc.showsPlay() && proc.stepNow[t].load() == s;
             for (const auto &l : ts.s[s].lock) locks = locks || l.p != 255;
             held = heldStep == s || (stepRec && recCur == s);
             dim = dim || (kind != 0 && ts.s[s].mute);   /* a muted trig: dark */
@@ -2265,7 +2265,7 @@ void Panel::paint(juce::Graphics &g)
         g.fillEllipse(r);
     };
     const int pages = juce::jmax(1, (trackLength() + 15) / 16);
-    const int playPage = proc.playing() ? juce::jmax(0, proc.stepNow[sel()].load()) / 16 : -1;
+    const int playPage = proc.showsPlay() ? juce::jmax(0, proc.stepNow[sel()].load()) / 16 : -1;
     const int lp = proc.loopPage.load();
     const bool blink = std::fmod(juce::Time::getMillisecondCounter() * 0.003, 1.0) < 0.5;   /* PAGE LOOP: its page blinks */
     for (int i = 0; i < 4; ++i) led(1458.0f + 21.0f * (float)i, 760.0f, i == lp ? blink : (i == stepPage || i == playPage), i < pages ? REC_RED : juce::Colour(0xff402030));

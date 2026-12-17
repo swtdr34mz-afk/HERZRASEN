@@ -434,6 +434,9 @@ void HzProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuffe
             if (auto q = pos->getPpqPosition()) hostPpq = *q;
         }
     if (wrapperType == wrapperType_Standalone) hostPlay = false;
+    /* DAW mode: the host plays the pattern; the own sequencer stays quiet, but the panel still follows the host */
+    dawFollow.store(dawMode.load() && hostPlay && wrapperType != wrapperType_Standalone);
+    const double followPpq = hostPpq;
     if (dawMode.load()) { hostPlay = false; internalPlay.store(false); }
     t.bpm = juce::jlimit(20.0, 400.0, bpm);
     const double spb = t.bpm / 60.0 / getSampleRate();
@@ -663,7 +666,7 @@ void HzProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuffe
     if (t.playing && !hostPlay) internalPpq += n * spb;
 
     /* what the panel shows */
-    for (int i = 0; i < NTR; ++i) stepNow[i].store(e.stepNow[i].load());
+    for (int i = 0; i < NTR; ++i) stepNow[i].store(dawFollow.load() ? e.stepAt(i, followPpq) : e.stepNow[i].load());
     const auto f = e.flash.exchange(0);
     const auto now = juce::Time::getMillisecondCounter();
     for (int i = 0; i < NTR; ++i) if (f & (1u << i)) flashUntil[i] = now + 90;

@@ -306,7 +306,7 @@ void Edit::paint(juce::Graphics &g)
         dotText(g, juce::String(i + 1), r, 12.0f, i == page ? PU.brighter(0.3f) : CY, juce::Justification::centred, used);
     }
     const float sx = X0 + 4.0f * (PAGE_W + 4.0f) + 8.0f, sw = (1584.0f - sx) / 16.0f;
-    const int now = proc.playing() ? proc.stepNow[t].load() : -1;
+    const int now = proc.showsPlay() ? proc.stepNow[t].load() : -1;
     for (int k = 0; k < 16; ++k) {
         const int s = page * 16 + k;
         const juce::Rectangle<float> r(sx + (float)k * sw, STEP_Y, sw - 5.0f, STEP_H);
@@ -479,7 +479,7 @@ void Edit::timerCallback()
     const int t = track();
     for (int tp = 0; tp < TP_T_NOTE; ++tp) s += proc.value(pidx(t, tp)) * (double)(tp + 1);
     for (int gp = 0; gp < G_ACCENT; ++gp) s += proc.value(gidx(gp)) * (double)(gp + 101);
-    if (proc.playing()) s += proc.stepNow[t].load() * 1000.0;
+    if (proc.showsPlay()) s += proc.stepNow[t].load() * 1000.0;
     const int ver = proc.patternVersion();
     if (s != sum || ver != lastVer || ++tick % 15 == 0) repaint();
     sum = s;

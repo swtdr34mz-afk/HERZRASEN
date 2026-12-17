@@ -226,6 +226,27 @@ int main(int argc, char **argv)
         }
     }
     ed->setSize((int)std::lround(hzui::Panel::W * scale), (int)std::lround((hzui::Panel::H + hzui::Bar::H) * scale));
+    {   /* DAW MODE (D4WN plays the pattern): the own sequencer is quiet, the running light follows the host */
+        struct Head : juce::AudioPlayHead
+        {
+            double ppq = 0.0;
+            juce::Optional<PositionInfo> getPosition() const override
+            {
+                PositionInfo p; p.setIsPlaying(true); p.setBpm(120.0); p.setPpqPosition(ppq); return p;
+            }
+        } head;
+        head.ppq = 1.30;   /* beat 1.3 = the 6th 16th: step 6 */
+        proc.dawMode.store(true);
+        proc.setPlayHead(&head);
+        proc.processBlock(buf, midi);
+        const int st = proc.stepNow[0].load();
+        const bool ok = proc.showsPlay() && st == 5 && !proc.playing();
+        std::printf("DAW mode running light: %s (step %d)\n", ok ? "passed" : "FAILED", st + 1);
+        fails += ok ? 0 : 1;
+        proc.setPlayHead(nullptr);
+        proc.dawMode.store(false);
+        proc.processBlock(buf, midi);
+    }
     /* the picture shows it playing: the running light on the step keys (PANEL view) */
     proc.setInternalPlay(true);
     for (int i = 0; i < 37; ++i) proc.processBlock(buf, midi);

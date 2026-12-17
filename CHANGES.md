@@ -1,6 +1,7 @@
 # Changes
 
 ## Unreleased
+- In a DAW (D4WN) that plays the pattern itself (DAW mode), the running light and the playing step follow the host again in the PANEL, SEQ and SOUND views
 
 ## 1.0.22
 - PANEL view: the running light is clearly visible again - the step key the sequencer is on lights up from inside
