@@ -1,6 +1,8 @@
 # Changes
 
 ## Unreleased
+
+## 1.0.22
 - PANEL view: the running light is clearly visible again - the step key the sequencer is on lights up from inside
 
 ## 1.0.21
