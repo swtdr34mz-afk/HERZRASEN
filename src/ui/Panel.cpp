@@ -1792,6 +1792,8 @@ bool Panel::isInterestedInFileDrag(const juce::StringArray &files)
     return false;
 }
 
+juce::Rectangle<int> Panel::padBounds(int i) const { return pads[juce::jlimit(0, NTR - 1, i)]->getBounds(); }
+
 void Panel::filesDropped(const juce::StringArray &files, int x, int y)
 {
     int t = sel();

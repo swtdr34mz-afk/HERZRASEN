@@ -195,6 +195,35 @@ int main(int argc, char **argv)
         std::printf("overlap check: %s (%d)\n", ov.empty() ? "passed" : "FAILED", (int)ov.size());
         fails += ov.empty() ? 0 : 1;
         pe->getPanel().poll();
+        {   /* DRAG AND DROP (a file from the explorer, the finder or D4WN's sample browser): a WAV dropped on the
+               HT pad becomes HT's sample; a text file is turned away */
+            auto f = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("hzdrop.wav");
+            f.deleteFile();
+            {
+                juce::WavAudioFormat wav;
+                juce::AudioBuffer<float> b(2, 4800);
+                for (int i = 0; i < 4800; ++i) { b.setSample(0, i, 0.5f * std::sin(i * 0.07f)); b.setSample(1, i, 0.4f * std::sin(i * 0.05f)); }
+                std::unique_ptr<juce::OutputStream> os(f.createOutputStream().release());
+                std::unique_ptr<juce::AudioFormatWriter> w(wav.createWriterFor(os.get(), 48000.0, 2, 24, {}, 0));
+                os.release();
+                w->writeFromAudioSampleBuffer(b, 0, 4800);
+            }
+            auto txt = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("hzdrop.txt");
+            txt.replaceWithText("no sound");
+            auto &pn = pe->getPanel();
+            const auto c = pn.padBounds(7).getCentre();
+            const bool wants = pn.isInterestedInFileDrag({ f.getFullPathName() });
+            pn.filesDropped({ f.getFullPathName() }, c.x, c.y);
+            const int slot = hz::choiceIndex(proc.value(hz::pidx(7, hz::TP_S_SMP)), hz::NSLOT);
+            const bool landed = slot > 0 && proc.samplePath[slot] == f.getFullPathName();
+            const float before = proc.value(hz::pidx(2, hz::TP_S_SMP));
+            pn.filesDropped({ txt.getFullPathName() }, pn.padBounds(2).getCentre().x, pn.padBounds(2).getCentre().y);
+            const bool refused = proc.value(hz::pidx(2, hz::TP_S_SMP)) == before;
+            const bool ok = wants && landed && refused;
+            std::printf("drag and drop: %s (on HT: slot %d)\n", ok ? "passed" : "FAILED", slot);
+            fails += ok ? 0 : 1;
+            f.deleteFile(); txt.deleteFile();
+        }
     }
     ed->setSize((int)std::lround(hzui::Panel::W * scale), (int)std::lround((hzui::Panel::H + hzui::Bar::H) * scale));
     if (pe != nullptr) pe->getPanel().poll();
