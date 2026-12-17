@@ -226,7 +226,15 @@ int main(int argc, char **argv)
         }
     }
     ed->setSize((int)std::lround(hzui::Panel::W * scale), (int)std::lround((hzui::Panel::H + hzui::Bar::H) * scale));
-    if (pe != nullptr) pe->getPanel().poll();
+    /* the picture shows it playing: the running light on the step keys (PANEL view) */
+    proc.setInternalPlay(true);
+    for (int i = 0; i < 37; ++i) proc.processBlock(buf, midi);
+    if (pe != nullptr) {
+        pe->getPanel().poll();
+        const int now = proc.stepNow[0].load();
+        std::printf("running light: %s (step %d)\n", proc.playing() && now >= 0 ? "passed" : "FAILED", now + 1);
+        fails += proc.playing() && now >= 0 ? 0 : 1;
+    }
     juce::Image img(juce::Image::RGB, ed->getWidth(), ed->getHeight(), true);
     {
         juce::Graphics g(img);
