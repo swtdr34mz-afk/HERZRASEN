@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MPL-2.0
  * Copyright (C) 2026 swtdr34mz (HERZRASEN) */
 #include "PluginProcessor.h"
+#include "SwtdGesture.h"
 #include "SwtdLink.h"
 #include "PluginEditor.h"
 #include <cmath>
@@ -70,9 +71,9 @@ HzProcessor::HzProcessor()
 void HzProcessor::setValue(int p, float v)
 {
     if (auto *pr = param(p)) {
-        pr->beginChangeGesture();
+        swtd::gestureBegin(pr);
         pr->setValueNotifyingHost(juce::jlimit(0.0f, 1.0f, v));
-        pr->endChangeGesture();
+        swtd::gestureEnd(pr);
     }
 }
 
