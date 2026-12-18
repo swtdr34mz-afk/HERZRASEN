@@ -55,6 +55,8 @@ private:
     void fieldSet(int f, int v);
     void forTargets(const std::function<void(hz::Step &, int track)> &fn, const juce::String &what);
     void trackMenu(int t);
+    void tileMenu(int pattern);
+    int tileDrop = -1;   /* the tile a dragged pattern would land on */
     void grooveMenu();
     void applyGroove(const float *offsets16, float swing);   /* micro offsets per 16th (in 24ths), swing 0..1 */
     void lanePaint(juce::Point<float> p, bool erase);

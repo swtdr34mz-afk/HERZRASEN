@@ -108,8 +108,8 @@ public:
     juce::uint32 lastTouchAt = 0;
     hz::TrackSeq clipTrack;
     hz::Step clipStep;
-    hz::Pattern clipPattern;
-    bool clipT = false, clipS = false, clipP = false;
+    bool clipT = false, clipS = false;
+    bool lastCopyPattern = false;   /* FUNC + STOP pastes the pattern (copied last) even after a pattern was picked */
     std::unique_ptr<juce::FileChooser> chooser;
     void loadSampleFor(int t);
     std::vector<juce::Rectangle<float>> controlBounds() const;

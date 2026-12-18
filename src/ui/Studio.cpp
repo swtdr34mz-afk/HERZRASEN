@@ -121,6 +121,7 @@ void Studio::paint(juce::Graphics &g)
         g.fillRoundedRectangle(r, 3.0f);
         if (pi == cur) { g.setColour(CY); g.drawRoundedRectangle(r, 3.0f, 1.5f); }
         if (proc.nextPat.load() == pi) { g.setColour(YEL); g.drawRoundedRectangle(r, 3.0f, 1.2f); }
+        if (tileDrop == i) { g.setColour(YEL); g.drawRoundedRectangle(r.reduced(0.5f), 3.0f, 2.2f); }   /* a pattern dragged here lands here */
         const auto &pv = preview[(size_t)i];
         g.setColour((pi == cur ? PU : DIMT).withAlpha(0.9f));
         for (int t = 0; t < NTR; ++t)
@@ -444,8 +445,9 @@ void Studio::mouseDown(const juce::MouseEvent &e)
     case H_PADS: padsView = !padsView; break;
     case H_SEL: selMode = !selMode; if (!selMode) std::memset(sel, 0, sizeof sel); break;
     case H_BANK: bank = drag.idx; break;
-    case H_TILE: {   /* a click: that pattern; Shift: it joins the chain */
+    case H_TILE: {   /* a click: that pattern; Shift: it joins the chain; right-click: copy / paste / clear; drag: copy */
         const int pi = bank * 16 + drag.idx;
+        if (e.mods.isPopupMenu()) { tileMenu(pi); drag = {}; break; }
         if (e.mods.isShiftDown()) {
             std::vector<int> ch = proc.chain;
             if (ch.empty()) ch.push_back(cur);
@@ -558,6 +560,12 @@ void Studio::mouseDrag(const juce::MouseEvent &e)
 {
     const int t = drag.track;
     switch (drag.what) {
+    case H_TILE: {
+        const auto w = at(e.position);
+        const int d = w.what == H_TILE && w.idx != drag.idx && e.position.getDistanceFrom(downPos) > 6.0f ? w.idx : -1;
+        if (d != tileDrop) { tileDrop = d; repaint(); }
+        return;
+    }
     case H_MORPH: proc.morph.store(juce::jlimit(0.0f, 1.0f, (e.position.x - MORPH.getX()) / MORPH.getWidth())); break;
     case H_LANE: lanePaint(e.position, e.mods.isPopupMenu() || e.mods.isAltDown()); break;
     case H_FIELD: fieldSet(drag.idx, (int)std::lround(dragVal + (dragStart - e.position.y) / 6.0f)); break;
@@ -595,6 +603,10 @@ void Studio::mouseDrag(const juce::MouseEvent &e)
 
 void Studio::mouseUp(const juce::MouseEvent &e)
 {
+    if (drag.what == H_TILE && tileDrop >= 0) {   /* a pattern dragged onto another: copied there */
+        proc.copyPattern(bank * 16 + drag.idx, bank * 16 + tileDrop);
+        tileDrop = -1;
+    }
     if (drag.what == H_STEP && selMode) {
         const auto r = juce::Rectangle<float>(downPos, e.position);
         for (int t = 0; t < NTR; ++t)
@@ -606,6 +618,22 @@ void Studio::mouseUp(const juce::MouseEvent &e)
     }
     drag = {};
     repaint();
+}
+
+void Studio::tileMenu(int pi)
+{
+    juce::PopupMenu m;
+    const auto nm = HzProcessor::patName(pi);
+    m.addSectionHeader("PATTERN " + nm);
+    m.addItem(1, "Copy");
+    m.addItem(2, proc.patClipFrom >= 0 ? "Paste " + HzProcessor::patName(proc.patClipFrom) + " here" : juce::String("Paste"), proc.patClipFrom >= 0);
+    m.addItem(3, "Clear");
+    m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this).withMousePosition(), [this, pi, nm](int r) {
+        if (r == 1) proc.copyPatternToClip(pi);
+        else if (r == 2) proc.pastePatternFromClip(pi);
+        else if (r == 3) proc.editPattern(pi, [](Pattern &p) { p.clear(); }, "PATTERN " + nm + " CLEARED");
+        repaint();
+    });
 }
 
 /* ------------------------------------------------------------------------------------------- the keys */

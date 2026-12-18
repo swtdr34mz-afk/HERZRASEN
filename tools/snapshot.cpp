@@ -187,6 +187,20 @@ int main(int argc, char **argv)
         fails += ok ? 0 : 1;
         f.deleteFile();
     }
+    {   /* pattern copy: Ctrl+C / Ctrl+V and the tile drag share one clipboard; Ctrl+Z takes a paste back */
+        const int a = 3, b = 9;
+        proc.editPattern(a, [](hz::Pattern &p) { p = hz::Pattern(); p.t[2].s[5].type = hz::TRIG_NOTE; p.t[2].length = 12; }, "TEST");
+        proc.editPattern(b, [](hz::Pattern &p) { p = hz::Pattern(); }, "TEST");
+        proc.copyPatternToClip(a);
+        const bool pasted = proc.pastePatternFromClip(b);
+        const auto pb = proc.pattern(b);
+        const bool same = pb.t[2].s[5].type == hz::TRIG_NOTE && pb.t[2].length == 12;
+        const bool undone = proc.undo() && proc.pattern(b).t[2].s[5].type == hz::TRIG_NONE;
+        const bool dragged = proc.copyPattern(a, b + 1) && proc.pattern(b + 1).t[2].s[5].type == hz::TRIG_NOTE;
+        const bool ok = pasted && same && undone && dragged && HzProcessor::patName(17) == "B02";
+        std::printf("pattern copy: %s (paste %d, undo %d, drag %d)\n", ok ? "passed" : "FAILED", (int)same, (int)undone, (int)dragged);
+        fails += ok ? 0 : 1;
+    }
     /* the state: out and back in, the same */
     {
         juce::MemoryBlock mb;
