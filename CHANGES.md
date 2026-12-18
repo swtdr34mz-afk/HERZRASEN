@@ -1,6 +1,8 @@
 # Changes
 
 ## Unreleased
+
+## 1.3
 - copying patterns made simple: CTRL+C, pick another pattern, CTRL+V - on every page, CTRL+Z takes it back
 - SEQ: drag a pattern tile onto another to copy it; right-click a tile: copy, paste, clear
 - FUNC + STOP still pastes a copied pattern after a new pattern was picked
