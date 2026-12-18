@@ -94,6 +94,14 @@ public:
     hz::Pattern current() const { return pattern(curPat.load()); }
     void setPattern(int i, const hz::Pattern &p);
     void editCurrent(const std::function<void(hz::Pattern &)> &f, const juce::String &what = "EDIT");
+    void editPattern(int i, const std::function<void(hz::Pattern &)> &f, const juce::String &what = "EDIT");
+    /* copy / paste of whole patterns: the same clipboard in PANEL and SEQ (Ctrl+C / Ctrl+V, tile drag, tile menu) */
+    hz::Pattern patClip;
+    int patClipFrom = -1;   /* -1: empty */
+    static juce::String patName(int i) { return juce::String::charToString((juce::juce_wchar)('A' + i / 16)) + juce::String(i % 16 + 1).paddedLeft('0', 2); }
+    void copyPatternToClip(int i) { patClip = pattern(i); patClipFrom = i; }
+    bool pastePatternFromClip(int to);
+    bool copyPattern(int from, int to);
     /* undo / redo of the pattern edits (the message thread's; quick runs of edits are one step) */
     bool undo();
     bool redo();

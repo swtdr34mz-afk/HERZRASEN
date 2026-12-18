@@ -1846,6 +1846,17 @@ bool Panel::keyPressed(const juce::KeyPress &k)
         message((r ? proc.redo() : proc.undo()) ? (r ? "REDO" : "UNDO") : "NOTHING TO " + juce::String(r ? "REDO" : "UNDO"));
         return true;
     }
+    if (m.isCommandDown() && (c == 'C' || c == 'c')) {   /* the whole pattern, on every view */
+        proc.copyPatternToClip(proc.curPat.load());
+        message("PATTERN " + HzProcessor::patName(proc.curPat.load()) + " COPIED", "PICK A PATTERN, THEN CTRL+V");
+        return true;
+    }
+    if (m.isCommandDown() && (c == 'V' || c == 'v')) {
+        const int to = proc.curPat.load();
+        if (proc.pastePatternFromClip(to)) message("PATTERN " + HzProcessor::patName(proc.patClipFrom) + " > " + HzProcessor::patName(to), "CTRL+Z: UNDO");
+        else message("NOTHING COPIED", "CTRL+C FIRST");
+        return true;
+    }
     if (m.isCommandDown() || m.isAltDown()) return false;
     if (k == juce::KeyPress::spaceKey) { transport(proc.playing() ? 2 : 1, {}); return true; }
     if (k == juce::KeyPress::returnKey) { yesK->onDown(m); return true; }
@@ -1917,16 +1928,16 @@ void Panel::transport(int k, const juce::ModifierKeys &m)
     if (func(m)) {   /* FUNC + REC / PLAY / STOP: COPY / CLEAR / PASTE (the step held, the track, or in PATTERN the pattern) */
         funcLatch = false;
         if (k == 0) {
-            if (heldStep >= 0) { clipStep = proc.current().t[t].s[heldStep]; clipS = true; message("STEP COPIED"); }
-            else if (patMode) { clipPattern = proc.current(); clipP = true; message("PATTERN COPIED"); }
-            else { clipTrack = proc.current().t[t]; clipT = true; message("TRACK COPIED"); }
+            if (heldStep >= 0) { clipStep = proc.current().t[t].s[heldStep]; clipS = true; lastCopyPattern = false; message("STEP COPIED"); }
+            else if (patMode) { proc.copyPatternToClip(proc.curPat.load()); lastCopyPattern = true; message("PATTERN COPIED", "PICK A PATTERN, THEN FUNC + STOP"); }
+            else { clipTrack = proc.current().t[t]; clipT = true; lastCopyPattern = false; message("TRACK COPIED"); }
         } else if (k == 1) {
             if (heldStep >= 0) { const int s = heldStep; proc.editCurrent([&](Pattern &p) { p.t[t].s[s].clear(); }); message("STEP CLEARED"); }
             else if (patMode) { proc.editCurrent([&](Pattern &p) { p.clear(); }); message("PATTERN CLEARED"); }
             else { proc.editCurrent([&](Pattern &p) { p.t[t] = TrackSeq(); }); message("TRACK CLEARED"); }
         } else {
             if (heldStep >= 0 && clipS) { const int s = heldStep; proc.editCurrent([&](Pattern &p) { p.t[t].s[s] = clipStep; }); message("STEP PASTED"); }
-            else if (patMode && clipP) { proc.editCurrent([&](Pattern &p) { p = clipPattern; }); message("PATTERN PASTED"); }
+            else if ((patMode || lastCopyPattern) && proc.pastePatternFromClip(proc.curPat.load())) message("PATTERN PASTED", "CTRL+Z: UNDO");
             else if (clipT) { proc.editCurrent([&](Pattern &p) { p.t[t] = clipTrack; }); message("TRACK PASTED"); }
         }
         return;

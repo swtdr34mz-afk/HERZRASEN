@@ -111,11 +111,16 @@ void HzProcessor::setPattern(int i, const Pattern &p)
 
 void HzProcessor::editCurrent(const std::function<void(Pattern &)> &f, const juce::String &what)
 {
+    editPattern(curPat.load(), f, what);
+}
+
+void HzProcessor::editPattern(int i, const std::function<void(Pattern &)> &f, const juce::String &what)
+{
+    i = juce::jlimit(0, NPAT - 1, i);
     {
         const auto now = juce::Time::getMillisecondCounter();
-        const int cp = curPat.load();
-        if (undoStack.empty() || now - lastUndoPush > 500 || undoStack.back().first != cp) {
-            undoStack.emplace_back(cp, pattern(cp));
+        if (undoStack.empty() || now - lastUndoPush > 500 || undoStack.back().first != i) {
+            undoStack.emplace_back(i, pattern(i));
             undoLabels.push_back(what);
             if (undoStack.size() > 64) { undoStack.erase(undoStack.begin()); undoLabels.erase(undoLabels.begin()); }
             redoStack.clear();
@@ -125,9 +130,27 @@ void HzProcessor::editCurrent(const std::function<void(Pattern &)> &f, const juc
     }
     {
         const juce::SpinLock::ScopedLockType l(lock);
-        f(pats[(size_t)curPat.load()]);
+        f(pats[(size_t)i]);
     }
     ++patVersion;
+}
+
+bool HzProcessor::copyPattern(int from, int to)
+{
+    if (from < 0 || from >= NPAT || to < 0 || to >= NPAT || from == to) return false;
+    const Pattern src = pattern(from);
+    lastUndoPush = 0;   /* a paste is always its own undo step */
+    editPattern(to, [&](Pattern &p) { p = src; }, "PATTERN " + patName(from) + " > " + patName(to));
+    return true;
+}
+
+bool HzProcessor::pastePatternFromClip(int to)
+{
+    if (patClipFrom < 0 || to < 0 || to >= NPAT) return false;
+    const Pattern src = patClip;
+    lastUndoPush = 0;
+    editPattern(to, [&](Pattern &p) { p = src; }, "PATTERN " + patName(patClipFrom) + " > " + patName(to));
+    return true;
 }
 
 bool HzProcessor::undo()
