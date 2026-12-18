@@ -1,6 +1,7 @@
 # Changes
 
 ## Unreleased
+- Fix: the window opens again at once - the drawn panel stays ready while the plugin is loaded instead of being drawn anew every time <!-- no-announce -->
 
 ## 1.3
 - copying patterns made simple: CTRL+C, pick another pattern, CTRL+V - on every page, CTRL+Z takes it back

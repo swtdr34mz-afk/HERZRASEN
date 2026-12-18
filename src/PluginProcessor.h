@@ -5,6 +5,7 @@
  * scenes and twelve performance macros, the user's samples, the presets, the project's state; the main out and eight
  * stereo outs (one per voice, as on the hardware's back). */
 #pragma once
+#include <memory>
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <array>
 #include <map>
@@ -44,6 +45,9 @@ inline constexpr RecCond REC_CONDS[NREC_COND] = {
 
 class HzProcessor : public juce::AudioProcessor, private juce::Timer
 {
+public:
+    std::shared_ptr<void> uiKeep;   /* (the editor's drawn parts, see createEditor) */
+private:
 public:
     HzProcessor();
     ~HzProcessor() override { stopTimer(); }
