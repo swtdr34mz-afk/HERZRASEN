@@ -605,6 +605,18 @@ int main()
         for (int p = 0; p < (int)ps.size(); ++p) if (ps[(size_t)p].steps == NLFO2DST + 1 && ps[(size_t)p].kind == K_LDST) mdst = p;
         CHECK(mdst >= 0 && paramText(mdst, 1.0f).rfind("LFO:", 0) == 0, "LFO 2's last destination: %s", mdst >= 0 ? paramText(mdst, 1.0f).c_str() : "-");
     }
+    {   /* AMP DECAY works with HOLD at its default (its end): turned down, the sound gets shorter */
+        auto tail = [&](float dec) {
+            auto e = std::make_unique<Engine>(); e->prepare(48000.0f);
+            e->setMachine(T_CH, M_OH_CLASSIC);
+            e->setParam(pidx(T_CH, TP_A_DEC), dec);
+            e->hit(T_CH, 1.0f, 0, 0.1f);
+            Out o = run(*e, 48000.0f, 1.2f);
+            return rms(o, 48000.0f, 0.4f, 1.2f);
+        };
+        const float open = tail(1.0f), shortT = tail(0.3f);
+        CHECK(open > 1.0e-4f && shortT < open * 0.05f, "amp decay does nothing with hold at its end: tail %.5f vs %.5f", shortT, open);
+    }
     std::printf("%d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }
