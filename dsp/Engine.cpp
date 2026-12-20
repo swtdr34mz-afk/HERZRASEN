@@ -584,7 +584,8 @@ void Engine::voiceBlock(Voice &v)
     b.fRel = co(decT(eff(v, TP_F_REL)) * 0.5f, sr);
     b.aAtk = envT(eff(v, TP_A_ATK));
     const float h = eff(v, TP_A_HLD);
-    b.aHld = h >= 0.995f ? 1.0e9f : envT(h);
+    /* HOLD at its end holds until DECAY is turned down: then the decay starts right away */
+    b.aHld = h >= 0.995f ? (eff(v, TP_A_DEC) >= 0.995f ? 1.0e9f : 0.0f) : envT(h);
     /* an accent drives the whole voice: a longer decay, more drive */
     b.aDec = co(decT(eff(v, TP_A_DEC)) * 0.6f * v.tolDec * (1.0f + 0.45f * v.acc), sr);
     b.ovr = clamp01(eff(v, TP_A_OVR) + 0.22f * v.acc);
