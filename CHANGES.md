@@ -1,6 +1,8 @@
 # Changes
 
 ## Unreleased
+
+## 1.6
 - Fixed: amp DECAY did nothing while HOLD sat at its default - turned down, it now shortens the sound.
 
 ## 1.5
