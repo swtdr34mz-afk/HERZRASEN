@@ -1,6 +1,8 @@
 # Changes
 
 ## Unreleased
+
+## 1.9
 - trig conditions A:B, 1ST and the pass counts work again when the DAW loops or jumps back: they count the passes really played, not the song position
 
 ## 1.8
