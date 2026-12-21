@@ -47,6 +47,10 @@ private:
     Where drag;
     juce::Point<float> downPos;
     float dragStart = 0.0f, dragVal = 0.0f;
+    /* a plain click on a step and then: sideways paints (on or off, as the first step became), up/down is velocity */
+    int stepDragMode = 0;            /* 0 not decided yet, 1 paint, 2 velocity, -1 none */
+    bool paintOn = false;
+    int paintLast = -1;
     int knobParam(int track, int k) const;
     juce::String knobName(int track, int k) const;
     /* the inspector's fields: read and write one on the held step or on every selected one */

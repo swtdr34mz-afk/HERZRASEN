@@ -1,6 +1,7 @@
 # Changes
 
 ## Unreleased
+- SEQ: click a step and swipe sideways to paint the row - on, or off when the first step was set. A whole row is cleared in one move. <!-- no-announce -->
 
 ## 1.6
 - Fixed: amp DECAY did nothing while HOLD sat at its default - turned down, it now shortens the sound.

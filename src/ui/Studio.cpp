@@ -527,6 +527,7 @@ void Studio::mouseDown(const juce::MouseEvent &e)
             drag = {};
             break;
         }
+        stepDragMode = -1;
         if (e.mods.isAltDown()) { dragStart = e.position.x; dragVal = proc.current().t[t].s[s].micro; break; }
         proc.editCurrent([&](Pattern &p) {
             Step &st = p.t[t].s[s];
@@ -537,6 +538,7 @@ void Studio::mouseDown(const juce::MouseEvent &e)
         }, juce::String(TR_SHORT[t]) + " STEP " + juce::String(s + 1));
         const Step st = proc.current().t[t].s[s];
         dragVal = (st.vel == 255 ? proc.value(pidx(t, TP_T_VEL)) * 127.0f : (float)st.vel);
+        if (!e.mods.isCommandDown() && !e.mods.isShiftDown()) { stepDragMode = 0; paintOn = st.type == TRIG_NOTE; paintLast = s; }
         break;
     }
     default: break;
@@ -589,10 +591,29 @@ void Studio::mouseDrag(const juce::MouseEvent &e)
         if (e.mods.isAltDown()) {
             const int m = juce::jlimit(-23, 23, (int)std::lround(dragVal + (e.position.x - dragStart) / CELL * 24.0f));
             proc.editCurrent([&](Pattern &p) { p.t[t].s[s].micro = (int8_t)m; }, juce::String(TR_SHORT[t]) + " MICRO");
-        } else if (std::fabs(e.position.y - dragStart) > 3.0f) {
+        } else {
+            const auto d = e.position - downPos;
+            if (stepDragMode == 0 && std::max(std::fabs(d.x), std::fabs(d.y)) > 4.0f) stepDragMode = std::fabs(d.x) > std::fabs(d.y) ? 1 : 2;
+            if (stepDragMode == 1) {
+                const int lo = page * 16, hi = juce::jmin(64, lo + 16) - 1;
+                const int to = juce::jlimit(lo, hi, lo + (int)std::floor((e.position.x - GRID_X) / CELL));
+                if (to != paintLast) {
+                    const int a = juce::jmin(to, paintLast), b = juce::jmax(to, paintLast);   /* a fast swipe skips no step */
+                    proc.editCurrent([&](Pattern &p) {
+                        for (int i = a; i <= b; ++i) {
+                            Step &st = p.t[t].s[i];
+                            if (paintOn) { if (st.type != TRIG_NOTE) st.type = TRIG_NOTE; }
+                            else if (st.type == TRIG_NOTE) st.clear();
+                        }
+                    }, juce::String(TR_SHORT[t]) + (paintOn ? " STEPS ON" : " STEPS OFF"));
+                    paintLast = to;
+                }
+            }
+            if (stepDragMode == 2 || (stepDragMode == -1 && std::fabs(e.position.y - dragStart) > 3.0f)) {
             const int v = juce::jlimit(1, 127, (int)std::lround(dragVal + (dragStart - e.position.y) * 1.5f));
             proc.editCurrent([&](Pattern &p) { Step &st = p.t[t].s[s]; if (st.type == TRIG_NONE) st.type = TRIG_NOTE; st.vel = (uint8_t)v; },
                              juce::String(TR_SHORT[t]) + " VELOCITY");
+            }
         }
         break;
     }
