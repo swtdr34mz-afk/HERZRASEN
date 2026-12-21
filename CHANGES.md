@@ -1,6 +1,8 @@
 # Changes
 
 ## Unreleased
+
+## 1.7
 - SEQ: click a step and swipe sideways to paint the row - on, or off when the first step was set. A whole row is cleared in one move. <!-- no-announce -->
 
 ## 1.6
