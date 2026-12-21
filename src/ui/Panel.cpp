@@ -1590,7 +1590,7 @@ void Panel::stepClick(int i, const juce::ModifierKeys &m, bool longPress)
     }
     proc.editCurrent([&](Pattern &p) {
         Step &st = p.t[t].s[s];
-        if (st.type == TRIG_NOTE) st.clear();
+        if (st.type == TRIG_NOTE) st.type = TRIG_NONE;   /* off: its locks and condition wait for it (CLEAR wipes them) */
         else st.type = TRIG_NOTE;
     });
 }

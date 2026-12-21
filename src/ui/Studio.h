@@ -41,7 +41,7 @@ private:
     bool sel[hz::NTR][64] = {};      /* the selection */
     bool anySel() const;
     enum Hit { H_NONE, H_STEP, H_NAME, H_MUTE, H_SOLO, H_KNOB, H_PAGE, H_MORPH, H_MUTATE, H_STORE_B, H_KIT_SAVE, H_KIT_LOAD,
-               H_LEN, H_LANE, H_LANE_NAME, H_FIELD, H_HIST, H_TILE, H_BANK, H_VAR, H_GROOVE, H_PADS, H_SEL, H_PAD };
+               H_LEN, H_LANE, H_LANE_NAME, H_FIELD, H_HIST, H_TILE, H_BANK, H_VAR, H_GROOVE, H_PADS, H_SEL, H_PAD, H_TEMPO };
     struct Where { Hit what = H_NONE; int track = -1, idx = -1; };
     Where at(juce::Point<float> p) const;
     Where drag;
@@ -50,6 +50,8 @@ private:
     /* a plain click on a step and then: sideways paints (on or off, as the first step became), up/down is velocity */
     int stepDragMode = 0;            /* 0 not decided yet, 1 paint, 2 velocity, -1 none */
     bool paintOn = false;
+    int insT = -1, insS = -1;        /* the step last set with a click: shown in the STEP panel (ESC: the history) */
+    void condMenu();
     int paintLast = -1;
     int knobParam(int track, int k) const;
     juce::String knobName(int track, int k) const;

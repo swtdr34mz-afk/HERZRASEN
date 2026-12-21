@@ -30,7 +30,7 @@ const juce::Rectangle<float> PADS_R(386.0f, 16.0f, 58.0f, 34.0f), SEL_R(450.0f, 
 juce::Rectangle<float> bankR(int b) { return {512.0f + (float)b * 24.0f, 16.0f, 22.0f, 34.0f}; }
 juce::Rectangle<float> tileR(int i) { return {712.0f + (float)i * 34.0f, 10.0f, 31.0f, 46.0f}; }
 juce::Rectangle<float> varR(int v) { return {1270.0f + (float)v * 34.0f, 16.0f, 31.0f, 34.0f}; }
-const juce::Rectangle<float> GROOVE_R(1412.0f, 16.0f, 176.0f, 34.0f);
+const juce::Rectangle<float> TEMPO_R(1412.0f, 16.0f, 84.0f, 34.0f), GROOVE_R(1502.0f, 16.0f, 86.0f, 34.0f);
 const juce::Rectangle<float> LANE_NAME_R(NAME_X, LANE_Y, GRID_X - NAME_X - 10.0f, LANE_H);
 juce::Rectangle<float> laneCell(int i) { return {GRID_X + (float)i * CELL + 2.0f, LANE_Y, CELL - 4.0f, LANE_H}; }
 const juce::Rectangle<float> MORPH(GRID_X, BOT_Y, 520.0f, 30.0f), STOREB(GRID_X + 530.0f, BOT_Y, 92.0f, 30.0f);
@@ -43,6 +43,8 @@ juce::Rectangle<float> padR(int t)   /* the pads view: as they lie on the panel 
     const int col = t % 4, row = 2 - t / 4;
     return {GRID_X + 10.0f + (float)col * 198.0f, TOP + 8.0f + (float)row * 204.0f, 186.0f, 192.0f};
 }
+/* the SEQ view's type, a size up from the first version: readable at the default window size */
+juce::Font sfont(float size, bool bold) { return font(size * 1.18f, bold); }
 float lenX(int len, int page) { return GRID_X + (float)(len - page * 16) * CELL; }
 } // namespace
 
@@ -103,11 +105,11 @@ void Studio::paint(juce::Graphics &g)
         g.setColour(on ? CY.withAlpha(0.25f) : LINE);
         g.fillRoundedRectangle(r, 4.0f);
         g.setColour(on ? CY : TXT);
-        g.setFont(font(fs, true));
+        g.setFont(sfont(fs, true));
         g.drawFittedText(s, r.toNearestInt(), juce::Justification::centred, 1, 0.75f);
     };
     g.setColour(DIMT);
-    g.setFont(font(15.0f, true));
+    g.setFont(sfont(15.0f, true));
     g.drawText("SEQ", juce::Rectangle<float>(NAME_X, 16.0f, 120.0f, 34.0f), juce::Justification::centredLeft);
     for (int pg = 0; pg < 4; ++pg) button(pageR(pg), juce::String(pg * 16 + 1) + "-" + juce::String(pg * 16 + 16), pg == page && !padsView, 12.0f);
     button(PADS_R, "PADS", padsView);
@@ -128,8 +130,8 @@ void Studio::paint(juce::Graphics &g)
             for (int s = 0; s < 16; ++s)
                 if ((pv[(size_t)t] >> s) & 1) g.fillRect(r.getX() + 2.0f + (float)s * 1.68f, r.getY() + 9.0f + (float)t * 3.0f, 1.3f, 2.2f);
         g.setColour(DIMT);
-        g.setFont(font(8.5f, true));
-        g.drawText(juce::String(i + 1), r.withHeight(9.0f), juce::Justification::centred);
+        g.setFont(sfont(8.5f, true));
+        g.drawText(juce::String(i + 1), r.withHeight(11.0f), juce::Justification::centred);
     }
     const auto vit = proc.variants.find(cur);
     for (int v = 0; v < 4; ++v) {
@@ -138,7 +140,8 @@ void Studio::paint(juce::Graphics &g)
         if (has) { g.setColour(PU); g.fillEllipse(varR(v).getRight() - 9.0f, varR(v).getY() + 4.0f, 5.0f, 5.0f); }
     }
     const float sw = proc.value(gidx(G_SWING));
-    button(GROOVE_R, "GROOVE  " + juce::String((int)std::lround(50.0f + sw * 30.0f)) + "%", false, 12.0f);
+    button(GROOVE_R, "GROOVE " + juce::String((int)std::lround(50.0f + sw * 30.0f)) + "%", false, 12.0f);
+    button(TEMPO_R, juce::String(proc.bpmNow.load(), 1) + " BPM", drag.what == H_TEMPO, 12.0f);   /* drag: the tempo */
 
     const uint32_t mutes = proc.mutes.load(), solos = proc.solos.load();
     const int selT = proc.selTrack.load();
@@ -147,10 +150,10 @@ void Studio::paint(juce::Graphics &g)
         g.setColour(t == selT ? juce::Colour(0xff1b1e26) : (t & 1 ? juce::Colour(0xff15161c) : BG));
         g.fillRect(0.0f, y, (float)getWidth(), ROW);
         g.setColour(t == selT ? CY : TXT);
-        g.setFont(font(17.0f, true));
+        g.setFont(sfont(17.0f, true));
         g.drawText(TR_SHORT[t], juce::Rectangle<float>(NAME_X, y + 5.0f, 70.0f, 24.0f), juce::Justification::centredLeft);
         g.setColour(DIMT);
-        g.setFont(font(10.0f, false));
+        g.setFont(sfont(10.0f, false));
         g.drawFittedText(juce::String(MACH_NAME[proc.machineOf(t)]).fromFirstOccurrenceOf(" ", false, false),
                          juce::Rectangle<int>((int)NAME_X, (int)y + 28, 70, 16), juce::Justification::centredLeft, 1, 0.75f);
         {   /* the meter: its voice's level */
@@ -165,7 +168,7 @@ void Studio::paint(juce::Graphics &g)
         auto mr = juce::Rectangle<float>(MUTE_X, y + 13.0f, 26.0f, 26.0f), sr = juce::Rectangle<float>(SOLO_X, y + 13.0f, 26.0f, 26.0f);
         g.setColour(muted ? juce::Colour(0xff5a2020) : LINE); g.fillRoundedRectangle(mr, 4.0f);
         g.setColour(solo ? juce::Colour(0xff5a5020) : LINE); g.fillRoundedRectangle(sr, 4.0f);
-        g.setFont(font(12.0f, true));
+        g.setFont(sfont(12.0f, true));
         g.setColour(muted ? juce::Colour(0xffff8080) : DIMT); g.drawText("M", mr, juce::Justification::centred);
         g.setColour(solo ? YEL : DIMT); g.drawText("S", sr, juce::Justification::centred);
         if (!padsView) {
@@ -192,16 +195,21 @@ void Studio::paint(juce::Graphics &g)
                 }
                 if (in && st.type != TRIG_NONE && st.cond != C_NONE) {   /* the condition, written on it */
                     g.setColour(juce::Colours::black.withAlpha(0.55f));
-                    g.fillRect(tr.withTop(tr.getBottom() - 12.0f));
+                    g.fillRect(tr.withTop(tr.getBottom() - 16.0f));
                     g.setColour(YEL);
-                    g.setFont(font(9.0f, true));
-                    g.drawFittedText(juce::String(condText(st.cond, st.condA, st.condB)), tr.withTop(tr.getBottom() - 12.0f).toNearestInt(),
+                    g.setFont(sfont(11.0f, true));
+                    g.drawFittedText(juce::String(condText(st.cond, st.condA, st.condB)), tr.withTop(tr.getBottom() - 16.0f).toNearestInt(),
                                      juce::Justification::centred, 1, 0.6f);
                 }
                 if (in && st.retrig) { g.setColour(TXT.withAlpha(0.8f)); for (int k = 0; k < 3; ++k) g.fillRect(tr.getX() + 4.0f + (float)k * 4.0f, tr.getY() + 3.0f, 2.0f, 5.0f); }
                 bool locks = false;
                 for (const auto &l : st.lock) locks = locks || l.p != 255;
                 if (in && locks) { g.setColour(YEL); g.fillEllipse(tr.getRight() - 9.0f, tr.getY() + 3.0f, 5.0f, 5.0f); }
+                if (in && st.type == TRIG_NONE && (locks || st.cond != C_NONE)) {   /* off, but its locks wait: a click brings them back */
+                    g.setColour(YEL.withAlpha(0.45f));
+                    g.drawEllipse(tr.getCentreX() - 3.0f, tr.getCentreY() - 3.0f, 6.0f, 6.0f, 1.2f);
+                }
+                if (t == insT && s == insS && lockS < 0) { g.setColour(TXT.withAlpha(0.55f)); g.drawRoundedRectangle(r.expanded(1.0f), 4.0f, 1.2f); }
                 if (s == flashStep[t] && now < flashUntil[t]) { g.setColour(juce::Colours::white.withAlpha(0.35f)); g.fillRoundedRectangle(tr.expanded(1.0f), 4.0f); }
                 if (s == playing) { g.setColour(CY); g.drawRoundedRectangle(r, 3.0f, 2.0f); }
                 if (sel[t][s]) { g.setColour(YEL); g.drawRoundedRectangle(r.expanded(1.0f), 4.0f, 1.6f); }
@@ -222,7 +230,7 @@ void Studio::paint(juce::Graphics &g)
             g.setColour(locked ? YEL.withAlpha(0.6f) : CY.withAlpha(0.5f));
             g.fillRoundedRectangle(r.withWidth(r.getWidth() * v), 3.0f);
             g.setColour(t == selT && k == laneK ? YEL : TXT);
-            g.setFont(font(11.5f, true));
+            g.setFont(sfont(11.5f, true));
             g.drawFittedText(knobName(t, k), r.toNearestInt().reduced(4, 0), juce::Justification::centredLeft, 1, 0.75f);
             g.setColour(TXT);
             g.drawText(juce::String((int)std::lround(v * 127.0f)), r.reduced(4.0f, 0.0f), juce::Justification::centredRight);
@@ -237,10 +245,10 @@ void Studio::paint(juce::Graphics &g)
             g.setColour(CY.withAlpha(0.6f));
             g.drawRoundedRectangle(r, 8.0f, 1.5f);
             g.setColour(TXT);
-            g.setFont(font(22.0f, true));
+            g.setFont(sfont(22.0f, true));
             g.drawText(juce::String(t + 1) + "  " + TR_SHORT[t], r.reduced(12.0f), juce::Justification::topLeft);
             g.setColour(DIMT);
-            g.setFont(font(11.0f, false));
+            g.setFont(sfont(11.0f, false));
             g.drawText("higher = louder", r.reduced(12.0f), juce::Justification::bottomLeft);
         }
     {   /* the lock lane */
@@ -248,7 +256,7 @@ void Studio::paint(juce::Graphics &g)
         g.setColour(LINE);
         g.fillRoundedRectangle(LANE_NAME_R, 4.0f);
         g.setColour(YEL);
-        g.setFont(font(12.0f, true));
+        g.setFont(sfont(12.0f, true));
         g.drawFittedText("LANE\n" + juce::String(TR_SHORT[selT]) + " " + knobName(selT, laneK), LANE_NAME_R.toNearestInt().reduced(6, 4),
                          juce::Justification::centredLeft, 2, 0.8f);
         const float base = proc.value(pi);
@@ -269,7 +277,7 @@ void Studio::paint(juce::Graphics &g)
     }
     {   /* below */
         g.setColour(DIMT);
-        g.setFont(font(12.5f, true));
+        g.setFont(sfont(12.5f, true));
         g.drawText("KIT MORPH", juce::Rectangle<float>(NAME_X, MORPH.getY(), 140.0f, MORPH.getHeight()), juce::Justification::centredLeft);
         g.drawText("MUTATE", juce::Rectangle<float>(NAME_X, mutateR(0).getY(), 140.0f, 30.0f), juce::Justification::centredLeft);
         const bool hasB = !proc.morphB.empty();
@@ -286,25 +294,27 @@ void Studio::paint(juce::Graphics &g)
         for (int t = 0; t < NTR; ++t) button(mutateR(t), TR_SHORT[t], false, 12.0f);
     }
     g.setColour(DIMT);
-    g.setFont(font(12.5f, true));
-    if (lockS >= 0 || anySel()) {   /* the inspector */
+    g.setFont(sfont(12.5f, true));
+    if (lockS >= 0 || anySel() || insS >= 0) {   /* the STEP panel */
         int n = 0;
         for (const auto &r : sel) for (bool b : r) n += b ? 1 : 0;
         const Step *stp = lockS >= 0 ? &p.t[lockT].s[lockS] : nullptr;
         for (int t = 0; t < NTR && !stp; ++t) for (int s = 0; s < 64; ++s) if (sel[t][s]) { stp = &p.t[t].s[s]; break; }
+        if (!stp) stp = &p.t[insT].s[insS];
         const Step &st = *stp;
-        g.drawText(lockS >= 0 ? "STEP " + juce::String(lockS + 1) + "  " + TR_SHORT[lockT] + "   (drag a field up/down, ESC lets go)"
-                              : juce::String(n) + " STEPS SELECTED   (a field sets them all - arrows move, Del clears)",
+        g.drawText(lockS >= 0 ? "STEP " + juce::String(lockS + 1) + "  " + TR_SHORT[lockT] + "   held: knobs lock it - drag a field, click COND, ESC"
+                   : n > 0 ? juce::String(n) + " STEPS SELECTED   (a field sets them all - arrows move, Del clears)"
+                           : "STEP " + juce::String(insS + 1) + "  " + TR_SHORT[insT] + "   drag a field up/down, click COND for the list, ESC: history",
                    juce::Rectangle<float>(KNOB_X, RIGHT_Y, 600.0f, 20.0f), juce::Justification::centredLeft);
         for (int f = 0; f < 10; ++f) {
             auto r = fieldR(f);
             g.setColour(LINE);
             g.fillRoundedRectangle(r, 4.0f);
             g.setColour(DIMT);
-            g.setFont(font(10.0f, true));
+            g.setFont(sfont(10.0f, true));
             g.drawText(FIELD[f], r.reduced(6.0f, 3.0f), juce::Justification::topLeft);
             g.setColour(TXT);
-            g.setFont(font(15.0f, true));
+            g.setFont(sfont(15.0f, true));
             g.drawFittedText(fieldText(st, f), r.reduced(6, 3).toNearestInt(), juce::Justification::bottomRight, 1, 0.7f);
         }
         if (lockS >= 0) {
@@ -312,7 +322,7 @@ void Studio::paint(juce::Graphics &g)
             for (const auto &l : st.lock)
                 if (l.p != 255) ls << hz::params()[(size_t)pidx(lockT, l.p)].label << " " << (int)std::lround(l.v * 127.0f) << "   ";
             g.setColour(YEL);
-            g.setFont(font(11.0f, true));
+            g.setFont(sfont(11.0f, true));
             g.drawFittedText(ls.isEmpty() ? juce::String("no locks: drag a knob of the strip") : "LOCKS  " + ls,
                              juce::Rectangle<int>((int)KNOB_X, (int)RIGHT_Y + 116, 600, 16), juce::Justification::centredLeft, 1, 0.7f);
         }
@@ -324,7 +334,7 @@ void Studio::paint(juce::Graphics &g)
             g.setColour(i == 0 ? LINE.brighter(0.15f) : LINE);
             g.fillRoundedRectangle(r, 3.0f);
             g.setColour(i == 0 ? TXT : DIMT);
-            g.setFont(font(11.5f, i == 0));
+            g.setFont(sfont(11.5f, i == 0));
             g.drawText(proc.undoLabels[(size_t)(n - 1 - i)], r.reduced(8.0f, 0.0f), juce::Justification::centredLeft);
         }
         if (n == 0) { g.setColour(DIMT.withAlpha(0.6f)); g.drawText("nothing yet", histR(0).reduced(8.0f, 0.0f), juce::Justification::centredLeft); }
@@ -372,11 +382,39 @@ void Studio::forTargets(const std::function<void(Step &, int)> &fn, const juce::
     const int lt = lockT, ls = lockS;
     bool selCopy[NTR][64];
     std::memcpy(selCopy, sel, sizeof sel);
+    const bool anyS = anySel();
+    const int it = insT, is = insS;
     proc.editCurrent([&](Pattern &p) {
         if (ls >= 0) fn(p.t[lt].s[ls], lt);
-        else
-            for (int t = 0; t < NTR; ++t) for (int s = 0; s < 64; ++s) if (selCopy[t][s]) fn(p.t[t].s[s], t);
+        else if (anyS)
+            for (int t = 0; t < NTR; ++t) for (int s = 0; s < 64; ++s) { if (selCopy[t][s]) fn(p.t[t].s[s], t); }
+        else if (is >= 0) fn(p.t[it].s[is], it);
     }, what);
+}
+
+void Studio::condMenu()
+{
+    juce::PopupMenu m, pct, fpct, every, from, before;
+    auto set = [this](int c, int a, int b) {
+        forTargets([=](Step &s, int) { s.cond = (uint8_t)c; s.condA = (uint8_t)a; s.condB = (uint8_t)b; if (s.type == TRIG_NONE) s.type = TRIG_NOTE; },
+                   "CONDITION " + juce::String(condText((uint8_t)c, (uint8_t)a, (uint8_t)b)));
+        repaint();
+    };
+    m.addItem("- (always)", [=] { set(C_NONE, 0, 0); });
+    for (int i = 0; i < 21; ++i) pct.addItem(juce::String(PCT_VALUES[i]) + " %", [=] { set(C_PCT, i, 0); });
+    m.addSubMenu("Chance", pct);
+    for (int b = 2; b <= 8; ++b) for (int a = 1; a <= b; ++a) every.addItem(juce::String(a) + ":" + juce::String(b) + "   (loop " + juce::String(a) + " of every " + juce::String(b) + ")", [=] { set(C_AB, a, b); });
+    m.addSubMenu("Every ... loops (A:B)", every);
+    m.addSeparator();
+    for (int c : {C_FILL, C_NFILL, C_PRE, C_NPRE, C_NEI, C_NNEI, C_1ST, C_N1ST}) m.addItem(COND_NAME[c], [=] { set(c, 0, 0); });
+    m.addSeparator();
+    for (int i = 0; i < 21; ++i) fpct.addItem(juce::String(PCT_VALUES[i]) + " % while FILL", [=] { set(C_FILLPCT, i, 0); });
+    m.addSubMenu("Chance only in FILL", fpct);
+    for (int a = 1; a <= 8; ++a) from.addItem("from loop " + juce::String(a), [=] { set(C_GE, a, 0); });
+    for (int a = 1; a <= 8; ++a) before.addItem("before loop " + juce::String(a), [=] { set(C_LT, a, 0); });
+    m.addSubMenu("From loop ...", from);
+    m.addSubMenu("Before loop ...", before);
+    m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this).withMousePosition());
 }
 
 void Studio::fieldSet(int f, int v)
@@ -408,6 +446,7 @@ Studio::Where Studio::at(juce::Point<float> q) const
     for (int i = 0; i < 16; ++i) if (tileR(i).contains(q)) return {H_TILE, -1, i};
     for (int v = 0; v < 4; ++v) if (varR(v).contains(q)) return {H_VAR, -1, v};
     if (GROOVE_R.contains(q)) return {H_GROOVE, -1, -1};
+    if (TEMPO_R.contains(q)) return {H_TEMPO, -1, -1};
     if (MORPH.contains(q)) return {H_MORPH, -1, -1};
     if (STOREB.contains(q)) return {H_STORE_B, -1, -1};
     if (KITSAVE.contains(q)) return {H_KIT_SAVE, -1, -1};
@@ -415,7 +454,7 @@ Studio::Where Studio::at(juce::Point<float> q) const
     for (int t = 0; t < NTR; ++t) if (mutateR(t).contains(q)) return {H_MUTATE, t, -1};
     if (LANE_NAME_R.contains(q)) return {H_LANE_NAME, -1, -1};
     if (q.y >= LANE_Y && q.y < LANE_Y + LANE_H && q.x >= GRID_X && q.x < GRID_X + 16 * CELL) return {H_LANE, -1, (int)((q.x - GRID_X) / CELL)};
-    if (lockS >= 0 || anySel()) { for (int f = 0; f < 10; ++f) if (fieldR(f).contains(q)) return {H_FIELD, -1, f}; }
+    if (lockS >= 0 || anySel() || insS >= 0) { for (int f = 0; f < 10; ++f) if (fieldR(f).contains(q)) return {H_FIELD, -1, f}; }
     else for (int i = 0; i < 8; ++i) if (histR(i).contains(q)) return {H_HIST, -1, i};
     if (padsView) for (int t = 0; t < NTR; ++t) if (padR(t).contains(q)) return {H_PAD, t, -1};
     for (int t = 0; t < NTR; ++t) {
@@ -463,6 +502,11 @@ void Studio::mouseDown(const juce::MouseEvent &e)
         break;
     }
     case H_GROOVE: grooveMenu(); break;
+    case H_TEMPO:
+        dragStart = e.position.y;
+        dragVal = proc.value(gidx(G_TEMPO));
+        if (e.getNumberOfClicks() > 1) { proc.setValue(gidx(G_TEMPO), (120.0f - 30.0f) / 270.0f); proc.ownTempo.store(true); }
+        break;
     case H_NAME:
         if (e.mods.isPopupMenu()) trackMenu(t);
         else { proc.selTrack.store(t); if (padaudition::on()) proc.hit(t, 0.85f); }
@@ -485,6 +529,7 @@ void Studio::mouseDown(const juce::MouseEvent &e)
         const Pattern p = proc.current();
         const Step *st = lockS >= 0 ? &p.t[lockT].s[lockS] : nullptr;
         for (int tt = 0; tt < NTR && !st; ++tt) for (int s = 0; s < 64; ++s) if (sel[tt][s]) { st = &p.t[tt].s[s]; break; }
+        if (!st && insS >= 0) st = &p.t[insT].s[insS];
         dragVal = st ? (float)fieldGet(*st, drag.idx) : 0.0f;
         break;
     }
@@ -533,10 +578,12 @@ void Studio::mouseDown(const juce::MouseEvent &e)
             Step &st = p.t[t].s[s];
             if (e.mods.isCommandDown()) { if (st.type == TRIG_NONE) st.type = TRIG_NOTE; st.accent = !st.accent; }
             else if (e.mods.isShiftDown()) st.type = st.type == TRIG_LOCK ? TRIG_NONE : TRIG_LOCK;
-            else if (st.type == TRIG_NOTE) st.clear();
+            else if (st.type == TRIG_NOTE) st.type = TRIG_NONE;   /* off: its locks and condition wait for it */
             else st.type = TRIG_NOTE;
         }, juce::String(TR_SHORT[t]) + " STEP " + juce::String(s + 1));
         const Step st = proc.current().t[t].s[s];
+        if (st.type == TRIG_NOTE) { insT = t; insS = s; }
+        else if (insT == t && insS == s) insT = insS = -1;
         dragVal = (st.vel == 255 ? proc.value(pidx(t, TP_T_VEL)) * 127.0f : (float)st.vel);
         if (!e.mods.isCommandDown() && !e.mods.isShiftDown()) { stepDragMode = 0; paintOn = st.type == TRIG_NOTE; paintLast = s; }
         break;
@@ -571,6 +618,10 @@ void Studio::mouseDrag(const juce::MouseEvent &e)
     case H_MORPH: proc.morph.store(juce::jlimit(0.0f, 1.0f, (e.position.x - MORPH.getX()) / MORPH.getWidth())); break;
     case H_LANE: lanePaint(e.position, e.mods.isPopupMenu() || e.mods.isAltDown()); break;
     case H_FIELD: fieldSet(drag.idx, (int)std::lround(dragVal + (dragStart - e.position.y) / 6.0f)); break;
+    case H_TEMPO:   /* up/down: 1 BPM every 3 pixels (Alt: a tenth) */
+        proc.setValue(gidx(G_TEMPO), juce::jlimit(0.0f, 1.0f, dragVal + (dragStart - e.position.y) / 3.0f / 270.0f * (e.mods.isAltDown() ? 0.1f : 1.0f)));
+        proc.ownTempo.store(true);
+        break;
     case H_LEN: {
         const int len = juce::jlimit(1, 64, page * 16 + (int)std::lround((e.position.x - GRID_X) / CELL));
         proc.editCurrent([&](Pattern &p) { p.t[t].length = (uint8_t)len; }, juce::String(TR_SHORT[t]) + " LENGTH");
@@ -603,7 +654,7 @@ void Studio::mouseDrag(const juce::MouseEvent &e)
                         for (int i = a; i <= b; ++i) {
                             Step &st = p.t[t].s[i];
                             if (paintOn) { if (st.type != TRIG_NOTE) st.type = TRIG_NOTE; }
-                            else if (st.type == TRIG_NOTE) st.clear();
+                            else if (st.type == TRIG_NOTE) st.type = TRIG_NONE;
                         }
                     }, juce::String(TR_SHORT[t]) + (paintOn ? " STEPS ON" : " STEPS OFF"));
                     paintLast = to;
@@ -628,6 +679,7 @@ void Studio::mouseUp(const juce::MouseEvent &e)
         proc.copyPattern(bank * 16 + drag.idx, bank * 16 + tileDrop);
         tileDrop = -1;
     }
+    if (drag.what == H_FIELD && drag.idx == 3 && e.position.getDistanceFrom(downPos) < 3.0f) condMenu();   /* COND: the list */
     if (drag.what == H_STEP && selMode) {
         const auto r = juce::Rectangle<float>(downPos, e.position);
         for (int t = 0; t < NTR; ++t)
@@ -663,6 +715,7 @@ bool Studio::keyPressed(const juce::KeyPress &k)
     if (k == juce::KeyPress::escapeKey) {
         if (lockS >= 0) { lockT = lockS = -1; repaint(); return true; }
         if (anySel()) { std::memset(sel, 0, sizeof sel); repaint(); return true; }
+        if (insS >= 0) { insT = insS = -1; repaint(); return true; }
     }
     if (anySel()) {
         const auto m = k.getModifiers();
