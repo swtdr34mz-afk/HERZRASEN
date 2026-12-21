@@ -294,6 +294,11 @@ private:
     bool rtOk[NTR] = {};            /* the retrigs' main hit passed its condition */
     long rtK[NTR];
     long startK[NTR];
+    /* the passes of each track's pattern as they were really played (A:B, 1ST, >= count them): a DAW that loops a
+       bar or jumps back must not reset them, so they count wraps of the played step, not the song position */
+    long passN[NTR] = {}, seenK[NTR] = {}, seenI[NTR] = {};
+    long passK[NTR][8] = {}, passV[NTR][8] = {};
+    long passOf(int track, long k) const;
     bool wasPlaying = false;
     bool lastCond[NTR] = {};
     struct Ev { int pos; int track; int step; long k; float curve; bool retrig; };

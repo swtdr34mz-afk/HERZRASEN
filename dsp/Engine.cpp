@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0
  * Copyright (C) 2026 swtdr34mz (HERZRASEN) */
+#include <climits>
 #include "Engine.h"
 #include <algorithm>
 #include <cmath>
@@ -197,10 +198,20 @@ int Engine::stepIndex(int track, long k) const
     return (int)(((k % len) + len) % len);
 }
 
+long Engine::passOf(int track, long k) const
+{
+    const long *pk = passK[track];
+    for (int j = 0; j < 8; ++j) if (pk[j] == k) return passV[track][j];
+    /* a step not counted yet (a trig pulled early by micro timing): the pass it will be in */
+    if (seenK[track] != LONG_MIN && k > seenK[track] && stepIndex(track, k) < seenI[track]) return passN[track] + 1;
+    return passN[track];
+}
+
 bool Engine::condTrue(int track, const Step &s, long k)
 {
     const int len = std::max<int>(1, pat.t[track].length);
-    const long loop = (long)std::floor((double)k / len) - (long)std::floor((double)startK[track] / len);
+    (void)len;
+    const long loop = passOf(track, k);
     bool r = true, self = true;
     switch (s.cond) {
     case C_PCT: r = rand01() * 100.0f < (float)PCT_VALUES[std::min<int>(s.condA, 20)]; break;
@@ -245,6 +256,19 @@ void Engine::schedule(int n, const Transport &tr)
             startK[t] = (long)std::floor(p0 / stepLen + 1.0e-9);
             lastCond[t] = false;
             rtOk[t] = false;
+            passN[t] = 0; seenK[t] = LONG_MIN; seenI[t] = 0;
+            for (int j = 0; j < 8; ++j) passK[t][j] = LONG_MIN;
+        }
+        {   /* count the passes: every step that starts in this block, in order */
+            const long k0 = (long)std::floor(p0 / stepLen + 1.0e-9), k1 = (long)std::floor(p1 / stepLen - 1.0e-9);
+            for (long k = k0; k <= k1; ++k) {
+                if (k == seenK[t]) continue;
+                const int i = stepIndex(t, k);
+                if (seenK[t] != LONG_MIN && (i < seenI[t] || (k < seenK[t] && i <= seenI[t]))) ++passN[t];
+                seenK[t] = k; seenI[t] = i;
+                const int slot = (int)(((k % 8) + 8) % 8);
+                passK[t][slot] = k; passV[t][slot] = passN[t];
+            }
         }
         const long kNow = (long)std::floor(p0 / stepLen + 1.0e-9);
         stepNow[t].store(stepIndex(t, kNow));

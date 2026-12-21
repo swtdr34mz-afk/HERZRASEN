@@ -360,6 +360,25 @@ int main()
         const Out o = run(*e, SR, 3.999f, tr);   /* 4 s at 120 BPM = 32 steps = 8 loops of 4 */
         return onsets(o, SR);
     };
+    /* A:B while the DAW loops (the song position jumps back every pass): the passes still count */
+    {
+        auto e = fresh(SR);
+        shortKit(*e);
+        for (int t : {T_BD, T_SD}) e->pat.t[t].length = 4;
+        Step &s = e->pat.t[T_SD].s[0];
+        s.type = TRIG_NOTE; s.cond = C_AB; s.condA = 2; s.condB = 2;
+        e->muteMask.store(1u << T_BD);
+        Out o; const int n = (int)(SR * 3.999f), B = 256;
+        o.l.resize((size_t)n); o.r.resize((size_t)n);
+        Transport lt = tr; lt.playing = true; lt.ppq = 0.0;
+        for (int i = 0; i < n; i += B) {
+            const int m = std::min(B, n - i);
+            e->process(o.l.data() + i, o.r.data() + i, m, lt);
+            lt.ppq += m * lt.bpm / 60.0 / SR;
+            if (lt.ppq >= 1.0) lt.ppq -= 1.0;   /* a one-beat DAW loop = one pass of the 4-step track */
+        }
+        CHECK(onsets(o, SR) == 4, "2:2 in a DAW loop: %d", onsets(o, SR));
+    }
     CHECK(condCount(C_NONE, 0, 0, false) == 8, "no condition: %d", condCount(C_NONE, 0, 0, false));
     CHECK(condCount(C_AB, 1, 2, false) == 4, "1:2: %d", condCount(C_AB, 1, 2, false));
     CHECK(condCount(C_AB, 3, 4, false) == 2, "3:4: %d", condCount(C_AB, 3, 4, false));

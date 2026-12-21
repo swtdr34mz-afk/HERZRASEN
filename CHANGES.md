@@ -1,6 +1,7 @@
 # Changes
 
 ## Unreleased
+- trig conditions A:B, 1ST and the pass counts work again when the DAW loops or jumps back: they count the passes really played, not the song position
 
 ## 1.8
 - SEQ: a STEP panel - the step you set shows at the bottom right with its condition, velocity, length; click COND for a list of all conditions. With SEL it sets many steps at once.
