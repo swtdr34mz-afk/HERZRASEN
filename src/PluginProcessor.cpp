@@ -377,6 +377,7 @@ void HzProcessor::prepareToPlay(double sampleRate, int block)
     resBuf.assign((size_t)(sampleRate * 60.0), 0.0f);
     prevBlock.assign(16384, 0.0f);
     inMono.assign((size_t)std::max(block, 16384), 0.0f);
+    outScratch.assign((size_t)(2 * NVOICE + 1) * (size_t)std::max(block, 4096), 0.0f);
     prevN = 0;
     resampleState.store(0);
     patVersionEngine = 0;
@@ -520,6 +521,13 @@ void HzProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuffe
             if (lk.isLocked() && !song.empty()) { song.restart(); songRowNow.store(0); rowPlaying = 0; rowPending = -1; if (song.first() != curPat.load()) switchTo(song.first()); }
         }
         nextDecidedAt = -1.0;
+        tempBack = -1; autoNext = false;
+    }
+    if (!play && wasPlaying && tempBack >= 0) {   /* TEMP JUMP, stopped in it: back at once */
+        nextPat.store(-1);
+        curPat.store(tempBack);
+        ++patVersion;
+        tempBack = -1; autoNext = false;
     }
     wasPlaying = play;
     if (hostPlay) { t.playing = true; t.ppq = hostPpq; internalPlay.store(false); }
@@ -540,8 +548,15 @@ void HzProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuffe
                 if (songMode.load() && rowPlaying >= 0 && rowPlaying < (int)song.rows.size() && song.rows[(size_t)rowPlaying].len > 0)
                     steps = std::min(steps, song.rows[(size_t)rowPlaying].len);
                 const double len = steps * 0.25;
-                const int mode = changeMode.load();
                 int want = nextPat.load();
+                if (want < 0) autoNext = false;
+                if (want < 0 && tempBack >= 0 && clk1 - patStartPpq >= len) {   /* TEMP JUMP: played once, back */
+                    want = tempBack;
+                    tempBack = -1;
+                    autoNext = true;
+                    if (want != curPat.load()) nextPat.store(want); else want = -1;
+                    nextDecidedAt = patStartPpq;
+                }
                 /* near the end: the chain or the song picks the next pattern - once per pass (also when it is the same one) */
                 if (want < 0 && clk1 - patStartPpq >= len && nextDecidedAt != patStartPpq) {
                     if (songMode.load() && !song.empty()) {
@@ -549,19 +564,23 @@ void HzProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuffe
                         want = song.advance();
                         songRowNow.store(song.row);
                         rowPending = song.row;
+                        autoNext = true;
                         if (want != curPat.load()) nextPat.store(want); else want = -1;
                     } else if (chain.size() > 1) {
                         nextDecidedAt = patStartPpq;
                         const int cp = (chainPos.load() + 1) % (int)chain.size();
                         chainPos.store(cp);
                         want = chain[(size_t)cp];
+                        autoNext = true;
                         if (want != curPat.load()) nextPat.store(want); else want = -1;
                     }
                 }
+                const int mode = autoNext ? 0 : changeMode.load();   /* (DIRECT and TEMP are for the hand's changes) */
                 if (want >= 0 && (mode >= 1 || t.ppq - patStartPpq >= len)) {
+                    if (mode == 3 && tempBack < 0 && want != curPat.load()) tempBack = curPat.load();
                     curPat.store(nextPat.exchange(-1));
                     ++patVersion;
-                    if (mode != 2) {
+                    if (mode < 2) {
                         const double due = patStartPpq + len;   /* (a block late at most: it still starts on its beat) */
                         if (mode == 0 && t.ppq - due < 0.25) t.ppq = clk0 = due;
                         patStartPpq = t.ppq;
@@ -625,6 +644,7 @@ void HzProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuffe
     std::vector<float> monoR;
     float *outs[2 * NVOICE] = {}, *hostOut[2 * NVOICE] = {};
     bool anyOut = false;
+    /* (prepareToPlay made it large enough: only a host that breaks its own word on the block size gets here) */
     if ((int)outScratch.size() < 2 * NVOICE * n + n) outScratch.assign((size_t)(2 * NVOICE * n + n), 0.0f);
     for (int v = 0; v < NVOICE; ++v) {
         auto *bus = getBus(false, 1 + v);

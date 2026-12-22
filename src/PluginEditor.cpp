@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MPL-2.0
  * Copyright (C) 2026 swtdr34mz (HERZRASEN) */
 #include "PluginEditor.h"
+#include "SwtdGesture.h"
 #include "WindowSize.h"
 #include "PadAudition.h"
 
@@ -13,7 +14,7 @@ const juce::Colour YELLOW(0xffd4e2ee), AMBER(0xff84ff40);
 
 juce::Rectangle<float> Bar::box(int b) const
 {
-    static const float X[NB][2] = {{14, 40}, {60, 40}, {110, 430}, {552, 90}, {1486, 46}, {1540, 46}, {1176, 104}, {1290, 92}, {1062, 104}, {934, 118}};
+    static const float X[NB][2] = {{14, 40}, {60, 40}, {110, 430}, {552, 90}, {1486, 46}, {1540, 46}, {1164, 104}, {1278, 82}, {1050, 104}, {922, 118}};
     return {X[b][0], 7.0f, X[b][1], (float)H - 14.0f};
 }
 
@@ -79,7 +80,7 @@ void Bar::paint(juce::Graphics &g)
     g.setColour(YELLOW);
     g.setFont(font(15.0f, true));
     g.drawText("PRESET", juce::Rectangle<float>(660, 0, 80, (float)H), juce::Justification::centredLeft);
-    g.drawText("SIZE", juce::Rectangle<float>(1410, 0, 66, (float)H), juce::Justification::centredRight);
+    g.drawText("SIZE", juce::Rectangle<float>(1410, 0, 70, (float)H), juce::Justification::centredRight);
     g.setColour(juce::Colour(0xff8f8676));
     g.setFont(font(13.0f, false));
     g.drawFittedText(juce::String("right-click a step: lock it"), juce::Rectangle<float>(756, 0, 170, (float)H).toNearestInt(), juce::Justification::centredLeft, 1, 0.8f);
@@ -127,7 +128,11 @@ void Bar::presetMenu()
                             proc.loadUserPresets();
                         else if (r == 10002) {
                             if (auto *p = proc.separateOuts())
+                            {
+                                swtd::gestureBegin(p);
                                 p->setValueNotifyingHost(p->getValue() >= 0.5f ? 0.0f : 1.0f);
+                                swtd::gestureEnd(p);
+                            }
                         }
                         else if (r == 10003)
                             proc.dawMode = !proc.dawMode.load();
@@ -248,7 +253,7 @@ HzEditor::HzEditor(HzProcessor &p) : AudioProcessorEditor(p), proc(p), panel(p)
     setSize((int)std::lround(W * s), (int)std::lround(H * s));
     help.withManual(kManual, juce::String::fromUTF8("HERZRASEN"));
     addAndMakeVisible(help);
-    help.place(0.8745f, 0.023f, 0.014f);
+    help.place(0.8709f, 0.023f, 0.014f);
     tips.setFinder([this](juce::Component &c, juce::Point<int> pt) -> swtd::Found {
         juce::ignoreUnused(c, pt);
         swtd::Found f;
@@ -266,7 +271,7 @@ HzEditor::~HzEditor()
 
 void HzEditor::resized()
 {
-    help.place(0.8745f, 0.023f, 0.014f);
+    help.place(0.8709f, 0.023f, 0.014f);
     float s = (float)getWidth() / (float)hzui::Panel::W;
     int barH = (int)std::lround(hzui::Bar::H * s);
     bar.setTransform(juce::AffineTransform::scale(s));

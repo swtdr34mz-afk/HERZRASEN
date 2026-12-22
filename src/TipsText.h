@@ -27,6 +27,6 @@ static const swtd::TipText kTips[] = {
     { "AMP", u8"Envelope, drive, sends. FUNC: COMP." },
     { "LFO", u8"LFO 1. FUNC: LFO 2." },
     { "FILL", u8"Held: fill. FUNC: keep it on." },
-    { "PAGE", u8"Next 16 steps. FUNC: the track's length." },
+    { "PAGE", u8"Next 16 steps. FUNC: the pattern's length." },
     { "MODE", u8"How a new pattern takes over." },
 };

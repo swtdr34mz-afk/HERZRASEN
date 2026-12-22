@@ -74,6 +74,26 @@ jobs:
           name: HERZRASEN-demo
           path: HERZRASEN-demo.wav
 
+  # the plugin standard's measurable part, on the real plugin (tools/snapshot.cpp): INIT at the start, state, silence, window
+  # size, gestures, the keys' printed functions; then the pictures' checks. Each with a fresh HOME.
+  standard:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - name: dependencies
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq $LINUX_DEPS xvfb
+      - name: build
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DHZ_SNAPSHOT=ON -DHZ_LOCAL_TEST=ON && cmake --build build --target HerzrasenShot --parallel 4
+      - name: run
+        shell: bash
+        run: |
+          s=$(find build -name HerzrasenShot -type f -perm -u+x | head -1)
+          HOME=$(mktemp -d) HZ_STANDARDTEST=1 xvfb-run -a -s "-screen 0 1920x1080x24" "$s" x.png
+          HOME=$(mktemp -d) xvfb-run -a -s "-screen 0 1920x1080x24" "$s" x.png
+
   build:
     needs: plan
     strategy:

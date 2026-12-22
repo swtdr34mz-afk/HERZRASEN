@@ -32,6 +32,7 @@ public:
     void scaleMenu();
     void askName(int poolSound, juce::String suggest = {});   /* RANDOM opens it again with a new suggestion */
     static uint8_t lockPagesOf(const hz::TrackSeq &ts);
+    static bool isKnob(const juce::Component &c);   /* (the tests') a knob or an encoder */
     uint8_t lockPages = 0;
     double lockPagesAt = 0.0, pageDownAt = 0.0;
     Component *pgKey = nullptr;   /* a held step dragged over others: its locks painted onto them */
@@ -92,6 +93,8 @@ public:
     void setPage(Page p);
     void pageKey(int i, const juce::ModifierKeys &m);
     void padDown(int pad, float vel, const juce::ModifierKeys &m);
+    int sceneBack = -2;        /* SCENE: a pad held by the mouse - the scene to go back to (-2: none held) */
+    bool fillLatched = false;  /* FUNC + FILL just now: letting go changes nothing */
     bool mouseClick = false;   /* padDown came from a mouse click (not a key) */
     void padUp(int pad);
     void stepClick(int i, const juce::ModifierKeys &m, bool longPress);

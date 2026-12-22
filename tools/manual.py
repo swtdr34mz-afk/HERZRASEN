@@ -24,8 +24,8 @@ MAN = [
  ('R', "TRIG FLAGS", "Hold a step, then FUNC + E / F / G / H: TRIG MUTE (the trig stays, plays nothing, its key goes dark), ACCENT, SWING (only swing trigs on the off steps take the swing - all are, at first), PARAMETER SLIDE (the values glide to the next trig's, done when it comes; lock a knob on one of the two)."),
  ('R', "ARROWS", "On a held step: LEFT/RIGHT micro timing, UP/DOWN retrig rate. Otherwise LEFT/RIGHT choose the track, UP/DOWN the pattern."),
  ('R', "EUCLID", "FUNC + STEP: PULSES spread over STEPS, turned by ROTATE. Writes the selected track."),
- ('R', "PAGE", "The step keys show 16 steps; PAGE moves to the next 16. FUNC + PAGE: the track's length 16 / 32 / 48 / 64. Exact length and speed per track on the STEP page."),
- ('R', "PATTERNS", "A-H choose a bank, then a step key one of its 16 patterns. It takes over at the end of the playing one (SEQUENTIAL), or now - MODE switches."),
+ ('R', "PAGE", "The step keys show 16 steps; PAGE moves to the next 16. FUNC + PAGE: the pattern's length, all tracks together, 16 / 32 / 48 / 64. Exact length and speed per track on the STEP page."),
+ ('R', "PATTERNS", "A-H choose a bank, then a step key one of its 16 patterns. It takes over at the end of the playing one (SEQUENTIAL), or now - MODE switches: DIRECT START begins it from step 1, DIRECT JUMP goes on at the same step, TEMP JUMP too, but only once - at its end the pattern before comes back."),
  ('R', "CHAIN", "The chain key, then patterns in turn, then the chain key again. A chain of one pattern (chain key twice) clears it."),
  ('R', "SONG", "The list key. With no song yet, or with FUNC: record one - patterns in turn, the same one again plays it once more, the list key again saves it and switches SONG MODE on. Then a click switches SONG MODE on and off: from PLAY it runs the rows in turn and starts over at the end. The display shows the row it is on (S03/07)."),
  ('R', "SONG: EDIT", "FUNC + MACRO: the song row by row. Per row: one more or one less repeat, move it up or down, insert the pattern that plays before it, put that pattern in its place, delete it. Below: add the pattern at the end, song mode on/off, clear. The song plays on where it is."),
@@ -78,7 +78,7 @@ MAN = [
  ('R', "MUTE", "The pads mute and unmute tracks."),
  ('R', "MUTE / SOLO KEYS", "Left of the pads: MUTE - the pads mute and unmute tracks; SOLO - a pad plays only that track (more pads: more solos, soloed pads light up). Press the key again: back to playing. FUNC + SOLO: all solos off. In MUTE mode REPEAT + pad solos too. Mutes and solos are saved with the project."),
  ('R', "KEYS", "The pads play the selected track chromatically."),
- ('R', "SCENE", "A pad held: its scene sets the knobs it holds. Hold a pad and turn an encoder: that knob goes into the scene. FUNC + pad: the scene stays on."),
+ ('R', "SCENE", "A pad held: its scene sets the knobs it holds. Hold a pad and turn an encoder: that knob goes into the scene. FUNC + pad: the scene stays on, again: off."),
  ('R', "MACRO / QUICK", "A pad held: its macro pushes its knobs; drag up for more. MACRO AMOUNT scales them all. Hold a pad and turn an encoder: that knob goes into the macro."),
  ('R', "SAVE / RELOAD", "PLAY with FUNC or YES saves the kit as it is; FUNC + NO brings it back - tweak wildly, then reload."),
  ('R', "SOUNDS", "Hold a step and press YES: the step's sound (with its locks) goes into the pool. SND on the STEP page plays a pool sound on any step."),
@@ -100,7 +100,7 @@ TIPS = [
  ("NO", "Let go of the held step. FUNC: reload the kit."), ("STEP", "Trig settings. FUNC: EUCLID or STEP 2."),
  ("SYNTH", "The machine's knobs."), ("SAMPLE", "The sample layer. FUNC: SAMPLE 2."), ("FILTER", "The filter. FUNC: FILTER 2."),
  ("AMP", "Envelope, drive, sends. FUNC: COMP."), ("LFO", "LFO 1. FUNC: LFO 2."), ("FILL", "Held: fill. FUNC: keep it on."),
- ("PAGE", "Next 16 steps. FUNC: the track's length."), ("MODE", "How a new pattern takes over."),
+ ("PAGE", "Next 16 steps. FUNC: the pattern's length."), ("MODE", "How a new pattern takes over."),
 ]
 def esc(s): return s.replace('\\', '\\\\').replace('"', '\\"')
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
