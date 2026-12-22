@@ -1,6 +1,7 @@
 # Changes
 
 ## Unreleased
+- Fix: SEQ, Sample the input, Length: sets the length (it changed the track's speed). <!-- no-announce -->
 
 ## 2.1
 - Fixed: in the SOUND view a right click on a knob moved it instead of opening the DAW's menu (MIDI learn).
