@@ -8,6 +8,7 @@
  *    every track shares: DELAY, REVERB, DISTORTION, COMPRESSOR, FX LFO
  *  - a knob: drag up/down (Shift: fine), double click: back to its default, the wheel works too. */
 #pragma once
+#include "../Grip.h"
 #include "../PluginProcessor.h"
 
 namespace hzui
@@ -19,7 +20,7 @@ public:
     void paint(juce::Graphics &) override;
     void mouseDown(const juce::MouseEvent &) override;
     void mouseDrag(const juce::MouseEvent &) override;
-    void mouseUp(const juce::MouseEvent &) override { drag = {}; }
+    void mouseUp(const juce::MouseEvent &) override { grip.letGo(); drag = {}; }
     void mouseDoubleClick(const juce::MouseEvent &) override;
     void mouseWheelMove(const juce::MouseEvent &, const juce::MouseWheelDetails &) override;
     void mouseMove(const juce::MouseEvent &) override { repaint(); }
@@ -30,6 +31,8 @@ public:
     /* the groups (also for the tests: every knob of a track and the FX on the screen) */
     struct Group { const char *name; std::vector<int> tps; bool global; float x, y, w; };
     static const std::vector<Group> &groups();
+    /* (the tests') the parameter of the knob at this place, -1: none */
+    int knobAt(juce::Point<float> p) const { const auto w = at(p); return w.what == H_KNOB ? paramOf(w.a, w.b) : -1; }
 
 private:
     HzProcessor &proc;
@@ -39,6 +42,7 @@ private:
     struct Where { Hit what = H_NONE; int a = -1, b = -1; };
     Where at(juce::Point<float> p) const;
     Where drag;
+    Grip grip;                       /* the knob the mouse holds */
     float dragY = 0.0f, dragVal = 0.0f;
     int track() const { return juce::jlimit(0, hz::NTR - 1, proc.selTrack.load()); }
     int paramOf(int g, int k) const;

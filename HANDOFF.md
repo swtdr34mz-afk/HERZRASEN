@@ -1,5 +1,10 @@
 # HANDOFF - HERZRASEN (in the spirit of the Analog Rytm MKII)
 
+## Stand (22.12.2026): unabhängige Prüfung (Branch `standard-check`)
+- Neu: `HZ_STANDARDTEST=1 HerzrasenShot x.png` prüft das echte Plugin (Start = INIT, Projekt, Stille, Fenster, Gesten, Rechtsklick, FILL, SCENE, TEMP JUMP, HISTORY). CI-Job `standard`. `HZ_PICTURE=1`: nur das Bild, ohne den langen Sequencer-Lauf.
+- Behoben: siehe CHANGES unter dieser Version. Gesten über `src/Grip.h`. TEMP JUMP: `tempBack`, `autoNext` in `processBlock`.
+- Offen: MIDI Config (FUNC + FX rechts) zeigt nur einen Hinweis; CC 16-23 melden dem Host aus dem Audio-Thread; FUNC leuchtet immer; Step-Tasten ohne eigene Abnutzung; SEQ-Streifen: Rechtsklick = Lane, kein Host-Menü (Absicht).
+
 ## Stand (22.12.2026)
 - Sequencer-Uhr neu (`processBlock`, "THE CLOCK"): Blöcke schließen nahtlos an, DAW-Sprünge/Loops werden erkannt, Pattern-Wechsel mitten im Block (`cutAt`). `Transport::end`, `Engine::rebase`.
 - Prüfung: `HZ_SEQTEST=1 ...Shot x.png` (132 Läufe: fünf Uhren, Puffer, Tempi, Kette, DAW-Loop), läuft auch im normalen Snapshot mit.
@@ -13,7 +18,7 @@
 
 ## Stand (17.12.2026)
 - 1.0.21 draußen (alles aus #26–#28), Homepage-Manual nachgezogen.
-- Drag & Drop geprüft: snapshot legt eine WAV aufs HT-Pad (landet als Sample) und eine Textdatei (abgelehnt). Der D4WN-Sample-Browser zieht eine Datei als normalen Datei-Drag (performExternalDragDropOfFiles) – der echte Drag zwischen D4WN und dem eingebetteten HERZRASEN-Fenster ist hier nicht testbar (kein Bildschirm), Tom testet kurz.
+- Drag & Drop geprüft: snapshot legt eine WAV aufs HT-Pad (landet als Sample) und eine Textdatei (abgelehnt). Der D4WN-Sample-Browser zieht eine Datei als normalen Datei-Drag (performExternalDragDropOfFiles) – der echte Drag zwischen D4WN und dem eingebetteten HERZRASEN-Fenster ist hier nicht testbar (kein Bildschirm), bitte testen: kurz.
 - Offen: Song-Zeile mit Start-Step; Sidechain-Eingang in echten DAWs prüfen (Discord).
 
 ## Stand (16.12.2026, später)
@@ -33,7 +38,7 @@
 - PR #23: SONG bearbeiten (FUNC + MACRO; `Song::edit` in dsp/Song.h, getestet) + Song-Zeile im OLED (S03/07).
 - 16.12.: #22 als 1.0.16 draußen; Homepage-Manual um MULTI MAP + Song bearbeiten ergänzt. Trig-Bedingungen mit dem Original-Handbuch (OS 1.71) abgeglichen: alle da (%, FILL, PRE, NEI, 1ST, A:B je mit Gegenteil) plus Extras F%, >=N, <N; Panel-A:B 1:2 bis 8:8 wie die Hardware.
 - Etappe 2 fertig. PR #24: Live-Recording mit Trig-Bedingungen (`recCond`, REC_CONDS in PluginProcessor.h; FILL gehalten → FILL), Test im snapshot.
-- Nächster Schritt: nach dem Release Homepage-Manual um LIVE REC: CONDITIONS ergänzen; dann Tom fragen.
+- Nächster Schritt: nach dem Release Homepage-Manual um LIVE REC: CONDITIONS ergänzen; dann nachfragen.
 
 ## Stand (15.12.2026) – Etappe 2
 - SONG MODE: PR #17 gemergt (Listen-Taste nimmt Song auf, Klick an/aus, FUNC = neu; Logik dsp/Song.h, Tests in engine_tests). Chain-Fix: gleiche Patterns hintereinander.
@@ -55,7 +60,7 @@
 
 ## Stand (12.12.2026)
 - **1.0.0 ist draußen** (alle Plattformen), Homepage-Karte + Manual live (Homepage-PR #107), Discord-Post im vst-Kanal gesendet. Default-Branch = `main`.
-- Panne: zuerst ging v0.0.0 raus (Platzhalter-VERSION). Fix: PR #2 (auto-release überspringt 0.0.0). **Release v0.0.0 muss Tom im GitHub-UI löschen** (Proxy darf das nicht). Denselben Workflow-Fix in andere neue Repos (HOLYMOLY, SAUNA, DOPPELKOPF, BA-55-VST, DROHNE …) per Freitags-Sammelupdate.
+- Panne: zuerst ging v0.0.0 raus (Platzhalter-VERSION). Fix: PR #2 (auto-release überspringt 0.0.0). **Release v0.0.0 muss von Hand im GitHub-UI löschen** (Proxy darf das nicht). Denselben Workflow-Fix in andere neue Repos (HOLYMOLY, SAUNA, DOPPELKOPF, BA-55-VST, DROHNE …) per Freitags-Sammelupdate.
 - **1.0.1 draußen** (12.12.): eigene Machine- und Tastennamen (STEP/SYNTH/SAMPLE/FILTER, KEYS/SCENE/MACRO/QUICK/REPEAT), kein „MKII“ mehr, neutrale Texte; Homepage-Manual angepasst (Homepage-PR #111). Neue Namen künftig nie 1:1 vom Original übernehmen.
 - Letzter Fix vor 1.0: LFO-2-Ziel-Text las über eine Tabelle hinaus (pluginval-Absturz), Test in engine_tests.
 - Engine: 12 Spuren / 8 Stimmen (SPLIT 12), 33 Machines, Sample-Ebene + 2. Sample, Slicing, SRR, Base-Width-Filter, 2 LFOs (LFO 2 auch auf andere Spuren), FX-Spur, Gehörschutz, keine Rechenlast im Leerlauf (12 s nach dem letzten Ton ruhen auch die FX).

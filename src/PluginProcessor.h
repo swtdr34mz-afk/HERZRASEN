@@ -122,7 +122,7 @@ public:
     bool patternEmpty(int i) const;
     std::atomic<int> curPat{0};        /* the pattern that plays and is edited */
     std::atomic<int> nextPat{-1};      /* queued: it takes over at the end of the current one (or now: DIRECT JUMP) */
-    std::atomic<int> changeMode{0};    /* 0 SEQUENTIAL, 1 DIRECT START, 2 DIRECT JUMP, 3 TEMP JUMP */
+    std::atomic<int> changeMode{0};    /* 0 SEQUENTIAL, 1 DIRECT START, 2 DIRECT JUMP, 3 TEMP JUMP (as 2, once: at its end back to the pattern before) */
     void selectPattern(int i);
     std::vector<int> chain;            /* the chain: patterns in turn (the message thread sets it under lock) */
     std::atomic<int> chainPos{0};
@@ -248,6 +248,8 @@ private:
     double clkNow = 0.0;        /* the clock while the DAW plays: where the last block ended */
     bool clkRun = false;
     double nextDecidedAt = -1.0;
+    int tempBack = -1;          /* TEMP JUMP: the pattern to go back to at this one's end (-1: none) */
+    bool autoNext = false;      /* the queued pattern comes from the chain, the song or TEMP JUMP: always on the beat */
     std::vector<float> resBuf;                 /* (sized in prepareToPlay: 60 s) */
     int resPos = 0, resLen = 0, prevN = 0;
     std::vector<float> prevBlock;

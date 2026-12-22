@@ -138,7 +138,7 @@ void dotText(juce::Graphics &g, const juce::String &t, juce::Rectangle<float> r,
     }
     g.setColour(col.withAlpha(0.045f));
     g.fillPath(off);
-    if (!on) { g.setColour(col.withAlpha(0.3f)); g.fillPath(lit); return; }
+    if (!on) { g.setColour(col.withAlpha(0.62f)); g.fillPath(lit); return; }
     g.setColour(col.withAlpha(0.16f));
     g.strokePath(lit, juce::PathStrokeType(2.2f));
     g.setColour(col.withAlpha(0.95f));
@@ -400,10 +400,20 @@ void Edit::mouseDown(const juce::MouseEvent &e)
         }, juce::String(TR_SHORT[t]) + " STEP " + juce::String(s + 1));
         break;
     }
-    case H_KNOB:
+    case H_KNOB: {
+        const int pi = paramOf(drag.a, drag.b);
+        if (e.mods.isPopupMenu()) {   /* the host's menu (MIDI learn), as on the panel */
+            drag = {};
+            if (auto *ed = findParentComponentOfClass<juce::AudioProcessorEditor>())
+                if (auto *ctx = ed->getHostContext())
+                    if (auto menu = ctx->getContextMenuForParameter(proc.param(pi))) menu->showNativeMenu(ed->getMouseXYRelative());
+            break;
+        }
         dragY = e.position.y;
-        dragVal = shown(paramOf(drag.a, drag.b));
+        dragVal = shown(pi);
+        if (lockS < 0 || params()[(size_t)pi].track < 0) grip.take(proc.param(pi));
         break;
+    }
     default: break;
     }
     repaint();
@@ -428,6 +438,7 @@ void Edit::mouseDoubleClick(const juce::MouseEvent &e)
         const int t = track(), s = lockS, tp = d.tp;
         proc.editCurrent([&](Pattern &p) { p.t[t].s[s].clearLock(tp); }, "LOCK CLEARED");
     } else proc.setValue(pi, d.def);
+    grip.letGo();
     drag = {};
     repaint();
 }
@@ -440,6 +451,7 @@ void Edit::mouseWheelMove(const juce::MouseEvent &e, const juce::MouseWheelDetai
     const auto &d = params()[(size_t)pi];
     const float step = d.steps > 1 ? 1.0f / (float)(d.steps - 1) : (e.mods.isShiftDown() ? 0.002f : 0.01f);
     const float dir = (w.deltaY + w.deltaX) > 0.0f ? 1.0f : -1.0f;
+    if (lockS < 0 || d.track < 0) swtd::gestureTouch(this, proc.param(pi));   /* (one automation move per turn of the wheel) */
     setKnob(pi, shown(pi) + dir * step, knobName(h.a, h.b));
     repaint();
 }

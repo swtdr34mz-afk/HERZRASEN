@@ -132,7 +132,7 @@ Engine::Engine()
     }
     for (auto &l : level) l.store(0.0f);
     for (auto &tr : sceneVal) for (float &x : tr) x = NaN;
-    evs.reserve(512);
+    evs.reserve(8192);   /* (never grows while it plays) */
 }
 
 void Engine::prepare(float sampleRate)
@@ -324,7 +324,13 @@ void Engine::schedule(int n, const Transport &tr)
         }
     }
     wasPlaying = true;
-    std::stable_sort(evs.begin(), evs.end(), [](const Ev &a, const Ev &b) { return a.pos < b.pos; });
+    /* by position, equal ones in their order; in place (std::stable_sort asks for memory, and this is the audio thread) */
+    for (size_t i = 1; i < evs.size(); ++i) {
+        const Ev x = evs[i];
+        size_t j = i;
+        for (; j > 0 && evs[j - 1].pos > x.pos; --j) evs[j] = evs[j - 1];
+        evs[j] = x;
+    }
 }
 
 void Engine::fire(int track, int stepI, long k, float curve, bool retrig)

@@ -10,6 +10,7 @@
  *    file dropped in: its groove), a selection mode, the pads view for finger drumming
  *  - below: KIT MORPH, MUTATE, kits as files. */
 #pragma once
+#include "../Grip.h"
 #include "../PluginProcessor.h"
 
 namespace hzui
@@ -30,6 +31,7 @@ public:
     bool isInterestedInFileDrag(const juce::StringArray &f) override;
     void filesDropped(const juce::StringArray &f, int, int) override;
     void visibilityChanged() override { if (isVisible()) { startTimerHz(30); timerCallback(); } else stopTimer(); }
+    static juce::Rectangle<float> historyRow(int i);     /* (the tests') a row of the HISTORY */
     std::function<bool(const juce::KeyPress &)> onKey;   /* the panel's keys (SPACE, the pads, undo ...) */
 
 private:
@@ -45,6 +47,7 @@ private:
     struct Where { Hit what = H_NONE; int track = -1, idx = -1; };
     Where at(juce::Point<float> p) const;
     Where drag;
+    Grip grip;                       /* the knob the mouse holds */
     juce::Point<float> downPos;
     float dragStart = 0.0f, dragVal = 0.0f;
     /* a plain click on a step and then: sideways paints (on or off, as the first step became), up/down is velocity */

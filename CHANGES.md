@@ -1,6 +1,15 @@
 # Changes
 
 ## Unreleased
+- Fixed: in the SOUND view a right click on a knob moved it instead of opening the DAW's menu (MIDI learn).
+- Fixed: writing automation: every drag of a knob (PANEL, SOUND, SEQ) is one clean move now, from the press to the release.
+- Fixed: FUNC + FILL keeps FILL on, as printed.
+- Fixed: TEMP JUMP works: the new pattern plays once from the same step, then the one before comes back on the beat.
+- Fixed: a scene pad works as the manual says: on while you hold it, FUNC + pad keeps it on.
+- Fixed: with DIRECT START, DIRECT JUMP or TEMP JUMP, a chain or a song still changes on the beat.
+- Fixed: SEQ history: a click on the top entry no longer undoes it.
+- SOUND: the tracks' names are readable. The display's M and N are no longer mixed up.
+- The sequencer no longer asks for memory while it plays.
 
 ## 2.0
 - Fixed: in many DAWs the sequencer played steps twice or skipped them, depending on tempo and buffer size; with a DAW loop, step 1 could play twice. Every step now plays exactly once. <!-- no-announce -->

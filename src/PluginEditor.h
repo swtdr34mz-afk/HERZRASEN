@@ -58,6 +58,8 @@ public:
     void resized() override;
     hzui::Panel &getPanel() { return panel; }
     hzui::Bar &getBar() { return bar; }
+    hzui::Edit &getEdit() { return edit; }
+    hzui::Studio &getStudio() { return studio; }
     szoom::Driver &getZoom() { return *zoom; }
 
 private:

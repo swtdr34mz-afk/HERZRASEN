@@ -7,7 +7,11 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 #include "SwtdLink.h"
+#include "WindowSize.h"
 #include <cstdio>
+#include <functional>
+#include <map>
+#include <set>
 
 /* PLAYBACK with a DAW's clock as DAWs really tell it (exact, rounded to ticks, a float, jittering) and with the own
  * PLAY: every step plays once, and in a chain every pattern starts exactly on its beat, never one block late. */
@@ -112,13 +116,249 @@ static int playbackTest()
     return bad == 0 ? 0 : 1;
 }
 
+/* the measurable part of the plugin standard, on the real plugin (run with a fresh HOME): HZ_STANDARDTEST=1 */
+static int standardTest()
+{
+    using namespace hz;
+    int bad = 0;
+    auto ok = [&](bool good, const juce::String &what) { std::printf("%s  %s\n", good ? "ok  " : "FAIL", what.toRawUTF8()); if (!good) ++bad; };
+    juce::AudioBuffer<float> b(2 * (1 + NVOICE), 512);
+    juce::MidiBuffer m;
+    auto fresh = [&] {
+        auto p = std::make_unique<HzProcessor>();
+        p->setPlayConfigDetails(0, 2 * (1 + NVOICE), 48000.0, 512);
+        p->prepareToPlay(48000.0, 512);
+        return p;
+    };
+    auto run = [&](HzProcessor &p, int n) { float pk = 0; for (int i = 0; i < n; ++i) { b.clear(); p.processBlock(b, m); m.clear(); pk = juce::jmax(pk, b.getMagnitude(0, 512)); } return pk; };
+    const int N = numParams();
+    auto differ = [&](const std::function<float(int)> &x, const std::function<float(int)> &y, float tol) {
+        juce::StringArray d;
+        for (int i = 0; i < N; ++i)
+            if (std::abs(x(i) - y(i)) > tol) d.add(juce::String(params()[(size_t)i].id) + " " + juce::String(x(i), 3) + "/" + juce::String(y(i), 3));
+        const int n = d.size();
+        if (n > 6) d.removeRange(6, n - 6), d.add("... " + juce::String(n) + " in all");
+        return d.joinIntoString(", ");
+    };
+    {   /* 1. just opened: every knob at its default, and that is INIT */
+        auto p = fresh();
+        run(*p, 4);
+        auto d = differ([&](int i) { return p->value(i); }, [](int i) { return params()[(size_t)i].def; }, 1e-3f);
+        ok(d.isEmpty(), "just opened: every knob at its default " + d);
+        std::vector<float> was((size_t)N);
+        for (int i = 0; i < N; ++i) was[(size_t)i] = p->value(i);
+        p->setCurrentProgram(0);
+        d = differ([&](int i) { return was[(size_t)i]; }, [&](int i) { return p->value(i); }, 1e-4f);
+        ok(d.isEmpty(), "just opened = " + p->getProgramName(0) + " " + d);
+        /* 2. silence and no load while nothing plays */
+        const float pk = run(*p, 200);
+        ok(pk < 1.0e-4f, "nothing played: silence (peak " + juce::String(pk, 6) + ")");
+        const double t0 = juce::Time::getMillisecondCounterHiRes();
+        run(*p, 2000);
+        const double pc = (juce::Time::getMillisecondCounterHiRes() - t0) / (2000.0 * 512.0 / 48.0) * 100.0;
+        ok(pc < 3.0, "nothing played: " + juce::String(pc, 2) + " % of a core");
+        /* a preset changed while stopped makes no sound by itself */
+        float loud = 0.0f;
+        for (int i = 0; i < p->numFactory(); ++i) { p->setCurrentProgram(i); loud = juce::jmax(loud, run(*p, 100)); }
+        ok(loud < 1.0e-4f, "presets: none sounds by itself (peak " + juce::String(loud, 6) + ")");
+    }
+    {   /* 3. every knob comes back with the project */
+        auto p = fresh(), q = fresh();
+        juce::Random r(7);
+        for (int i = 0; i < N; ++i) {
+            const int st = params()[(size_t)i].steps;
+            p->param(i)->setValueNotifyingHost(st > 1 ? choiceValue(r.nextInt(st), st) : r.nextFloat());
+        }
+        juce::MemoryBlock mb;
+        p->getStateInformation(mb);
+        q->setStateInformation(mb.getData(), (int)mb.getSize());
+        const auto d = differ([&](int i) { return p->value(i); }, [&](int i) { return q->value(i); }, 1e-3f);
+        ok(d.isEmpty(), "every knob comes back with the project " + d);
+    }
+    {   /* 4. the window */
+        const double W = hzui::Panel::W, H = hzui::Panel::H + hzui::Bar::H;
+        auto area = juce::Rectangle<int>(0, 0, 1920, 1080);
+        if (auto *s = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay()) area = s->userArea;
+        winsize::file().deleteFile();
+        auto p = fresh();
+        std::unique_ptr<juce::AudioProcessorEditor> ed(p->createEditor());
+        ok(ed->getWidth() <= W + 1 && ed->getHeight() <= area.getHeight() * 0.72 && ed->getWidth() <= area.getWidth() * 0.72,
+           "first window " + juce::String(ed->getWidth()) + " x " + juce::String(ed->getHeight()) + " on " + juce::String(area.getWidth()) + " x " + juce::String(area.getHeight()));
+        const int w2 = (int)(W * 0.5);
+        ed->setSize(w2, (int)std::lround(H * 0.5));
+        ed.reset(); ed.reset(p->createEditor());
+        ok(std::abs(ed->getWidth() - w2) <= 2, "size kept after closing: " + juce::String(ed->getWidth()));
+        ed.reset();
+        auto q = fresh();
+        ed.reset(q->createEditor());
+        ok(std::abs(ed->getWidth() - w2) <= 2, "size kept for a new instance: " + juce::String(ed->getWidth()));
+        ed.reset();
+        q->uiScale.store(3.9f), q->uiScaleSet.store(true);
+        ed.reset(q->createEditor());
+        ok(ed->getWidth() <= area.getWidth() && ed->getHeight() <= area.getHeight(), "a huge kept size fits the screen: " + juce::String(ed->getWidth()) + " x " + juce::String(ed->getHeight()));
+    }
+    {   /* 5. the hands. Every knob of the SOUND view and every knob and encoder of the panel, found by trying: a drag
+              is one gesture from the press to the release, a right click never moves anything */
+        struct Count : juce::AudioProcessorParameter::Listener {
+            std::map<int, std::array<int, 3>> n;   /* index: moved, begun, ended */
+            void parameterValueChanged(int i, float) override { ++n[i][0]; }
+            void parameterGestureChanged(int i, bool g) override { ++n[i][g ? 1 : 2]; }
+        } c;
+        auto p = fresh();
+        std::unique_ptr<juce::AudioProcessorEditor> ed(p->createEditor());
+        for (auto *x : p->getParameters()) x->addListener(&c);
+        const auto src = juce::Desktop::getInstance().getMainMouseSource();
+        auto ev = [&](juce::Component &on, juce::Point<float> at, juce::Point<float> from, int button) {
+            const auto now = juce::Time::getCurrentTime();
+            return juce::MouseEvent(src, at, juce::ModifierKeys(button), 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, &on, &on, now, from, now, 1, at != from);
+        };
+        const int L = juce::ModifierKeys::leftButtonModifier, R = juce::ModifierKeys::rightButtonModifier;
+        auto drag = [&](juce::Component &on, juce::Point<float> at, int button, int dir) {
+            c.n.clear();
+            on.mouseDown(ev(on, at, at, button));
+            for (int k = 1; k <= 5; ++k) on.mouseDrag(ev(on, at.translated(0.0f, 12.0f * (float)(k * dir)), at, button));
+            on.mouseUp(ev(on, at.translated(0.0f, 60.0f * (float)dir), at, button));
+            juce::PopupMenu::dismissAllActiveMenus();
+        };
+        auto wait = [](int ms) { juce::MessageManager::getInstance()->runDispatchLoopUntil(ms); };
+        auto judge = [&](const juce::String &name, juce::Component &on, juce::Point<float> at, juce::StringArray &right, juce::StringArray &gest) {
+            int moved = -1, dir = 1;
+            for (int d : { 1, -1 }) {
+                drag(on, at, L, d);
+                wait(5);
+                for (auto &x : c.n) if (x.second[0] > 0) moved = x.first;
+                dir = d;
+                if (moved >= 0) break;
+            }
+            if (moved < 0) return false;
+            wait(400);
+            const auto got = c.n[moved];
+            const auto id = name + " " + p->getParameters()[moved]->getName(40);
+            if (got[1] != 1 || got[2] != 1) gest.addIfNotAlreadyThere(id + " " + juce::String(got[1]) + "/" + juce::String(got[2]));
+            p->getParameters()[moved]->setValueNotifyingHost(0.5f);
+            drag(on, at, R, dir);
+            wait(5);
+            for (auto &x : c.n) if (x.second[0] > 0) right.addIfNotAlreadyThere(id);
+            return true;
+        };
+        auto say = [](const juce::StringArray &a) { return a.isEmpty() ? juce::String() : ": " + juce::String(a.size()) + " do not, e.g. " + a[0]; };
+            {
+                auto *so = &dynamic_cast<HzEditor *>(ed.get())->getEdit();
+                juce::StringArray right, gest;
+                std::set<int> seen;
+                int knobs = 0;
+                for (int y = 60; y < so->getHeight() - 20; y += 24)
+                    for (int x = 200; x < so->getWidth() - 20; x += 24) {
+                        const juce::Point<float> at((float)x, (float)y);
+                        const int k = so->knobAt(at);
+                        if (k < 0 || !seen.insert(k).second) continue;
+                        if (judge("SOUND", *so, at, right, gest)) ++knobs;
+                    }
+                ok(knobs > 60, "SOUND: " + juce::String(knobs) + " knobs answer to the mouse");
+                ok(right.isEmpty(), "SOUND: a right click leaves the knobs alone" + say(right));
+                ok(gest.isEmpty(), "SOUND: a drag is one gesture" + say(gest));
+            }
+        dynamic_cast<HzEditor *>(ed.get())->getPanel().poll();
+        juce::StringArray right, gest;
+        int knobs = 0;
+        for (auto *ch : dynamic_cast<HzEditor *>(ed.get())->getPanel().getChildren())
+            if (hzui::Panel::isKnob(*ch) && judge("PANEL", *ch, ch->getLocalBounds().getCentre().toFloat(), right, gest)) ++knobs;
+        ok(knobs >= 8, "PANEL: " + juce::String(knobs) + " knobs answer to the mouse");
+        ok(right.isEmpty(), "PANEL: a right click leaves the knobs alone" + say(right));
+        ok(gest.isEmpty(), "PANEL: a drag is one gesture" + say(gest));
+        for (auto *x : p->getParameters()) x->removeListener(&c);
+
+        /* 6. the keys do what is printed on them */
+        auto &pn = dynamic_cast<HzEditor *>(ed.get())->getPanel();
+        const int SH = L | juce::ModifierKeys::shiftModifier;
+        auto press = [&](int x, int y, int b) { auto *k = pn.getComponentAt(x, y); const auto m = k->getLocalBounds().getCentre().toFloat(); k->mouseDown(ev(*k, m, m, b)); return k; };
+        auto let = [&](juce::Component *k, int b) { const auto m = k->getLocalBounds().getCentre().toFloat(); k->mouseUp(ev(*k, m, m, b)); };
+        {
+            auto *k = press(1491, 669, L); const bool held = p->fillHeld.load(); let(k, L);
+            const bool off = !p->fillHeld.load();
+            let(press(1491, 669, SH), SH); const bool stays = p->fillHeld.load();
+            let(press(1491, 669, SH), SH); const bool again = !p->fillHeld.load();
+            ok(held && off && stays && again, "FILL: held " + juce::String((int)held) + ", off " + juce::String((int)off) + "; FUNC + FILL stays " + juce::String((int)stays) + ", again off " + juce::String((int)again));
+        }
+        {
+            let(press(451, 219, L), L);   /* SCENE */
+            const auto a = pn.padBounds(2).getCentre(), z = pn.padBounds(4).getCentre();
+            auto *k = press(a.x, a.y, L); const bool on = p->sceneOn.load() == 2; let(k, L);
+            const bool off = p->sceneOn.load() == -1;
+            let(press(z.x, z.y, SH), SH); const bool stays = p->sceneOn.load() == 4;
+            k = press(a.x, a.y, L); const bool over = p->sceneOn.load() == 2; let(k, L);
+            const bool back = p->sceneOn.load() == 4;
+            let(press(z.x, z.y, SH), SH); const bool gone = p->sceneOn.load() == -1;
+            ok(on && off && stays && over && back && gone, "SCENE: held, let go, FUNC + pad stays, back to it, off: " + juce::String((int)on) + juce::String((int)off) + juce::String((int)stays) + juce::String((int)over) + juce::String((int)back) + juce::String((int)gone));
+        }
+        {
+            p->undoLabels.clear(), p->undoStack.clear();
+            for (int i = 0; i < 3; ++i) { p->editCurrent([&](Pattern &q) { q.t[i].s[0].type = TRIG_NOTE; }, "E" + juce::String(i)); juce::Thread::sleep(700); }
+            auto &so = dynamic_cast<HzEditor *>(ed.get())->getStudio();
+            auto click = [&](int i) { const auto at = hzui::Studio::historyRow(i).getCentre(); so.mouseDown(ev(so, at, at, L)); so.mouseUp(ev(so, at, at, L)); };
+            const int n0 = (int)p->undoLabels.size();
+            click(0); const int n1 = (int)p->undoLabels.size();
+            click(1); const int n2 = (int)p->undoLabels.size();
+            ok(n0 == 3 && n1 == 3 && n2 == 2, "HISTORY: a click on the top changes nothing, on the second takes one back: " + juce::String(n0) + " " + juce::String(n1) + " " + juce::String(n2));
+        }
+    }
+    {   /* 7. TEMP JUMP: at once, at the same step, once - then the pattern before comes back, on the beat; with the
+              other modes a chain still changes on the beat */
+        for (int blk : { 64, 512, 1024 }) {
+            auto p = fresh();
+            p->setPlayConfigDetails(0, 2 * (1 + NVOICE), 48000.0, blk);
+            p->prepareToPlay(48000.0, blk);
+            juce::AudioBuffer<float> bb(2 * (1 + NVOICE), blk);
+            for (int i = 0; i < 2; ++i) p->editPattern(i, [&](Pattern &q) { q.t[i].s[0].type = TRIG_NOTE; }, "T");
+            p->changeMode.store(3);
+            p->setInternalPlay(true);
+            const double beats = 120.0 / 60.0 * blk / 48000.0;
+            double pos = 0.0;
+            auto go = [&](double to) { while (pos + beats <= to) { bb.clear(); p->processBlock(bb, m); m.clear(); pos += beats; } };
+            go(2.0);
+            p->selectPattern(1);
+            go(2.2);
+            const bool at = p->curPat.load() == 1; const int step = p->patPos.load();
+            go(3.9); const bool still = p->curPat.load() == 1;
+            const auto before = p->firedNum(0);
+            go(4.1); const bool back = p->curPat.load() == 0 && p->firedNum(0) == before + 1;
+            go(9.0); const bool stays = p->curPat.load() == 0;
+            ok(at && step == 8 && still && back && stays, "TEMP JUMP, block " + juce::String(blk) + ": now " + juce::String((int)at) + " at step " + juce::String(step + 1) + ", to the end " + juce::String((int)still) + ", back on the beat " + juce::String((int)back) + ", stays " + juce::String((int)stays));
+        }
+        int wrong = 0;
+        for (int mode = 0; mode < 4; ++mode) {
+            auto p = fresh();
+            for (int i = 0; i < 2; ++i) p->editPattern(i, [&](Pattern &q) { q.t[i].s[0].type = TRIG_NOTE; }, "T");
+            p->changeMode.store(mode);
+            p->setChain({ 0, 1 });
+            p->setInternalPlay(true);
+            const double beats = 120.0 / 60.0 * 512 / 48000.0;
+            uint32_t n0 = p->firedNum(0), n1 = p->firedNum(1);
+            for (double pos = 0.0; pos < 31.9; pos += beats) {
+                run(*p, 1);
+                const uint32_t a = p->firedNum(0), z = p->firedNum(1);
+                if (a + z != n0 + n1) {   /* a step 1 played: a bar's start must lie in this block, and it must be this pattern's bar */
+                    const double bar = std::ceil((pos - 1.0e-6) / 4.0) * 4.0;
+                    if (bar > pos + beats + 1.0e-6 || (z != n1) != (((int)std::lround(bar / 4.0) & 1) == 1)) ++wrong;
+                }
+                n0 = a, n1 = z;
+            }
+            if (n0 + n1 < 8) ++wrong;
+        }
+        ok(wrong == 0, "a chain changes on the beat in every MODE" + (wrong ? " (" + juce::String(wrong) + " wrong)" : juce::String()));
+    }
+    std::printf("standard: %s\n", bad ? "FAILED" : "passed");
+    return bad ? 1 : 0;
+}
+
 int main(int argc, char **argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
     const juce::String out = argc > 1 ? argv[1] : "panel.png";
     const float scale = argc > 2 ? (float)std::atof(argv[2]) : 1.0f;
     const int preset = argc > 3 ? std::atoi(argv[3]) : 1;
-    int fails = playbackTest();
+    if (std::getenv("HZ_STANDARDTEST")) return standardTest();
+    int fails = std::getenv("HZ_PICTURE") ? 0 : playbackTest();   /* (HZ_PICTURE=1: the picture alone, without the long run) */
     if (std::getenv("HZ_SEQTEST")) return fails;
     HzProcessor proc;
     proc.setCurrentProgram(preset);

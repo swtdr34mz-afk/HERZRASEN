@@ -113,7 +113,7 @@ if(HZ_SNAPSHOT)
     juce_add_console_app(HerzrasenShot PRODUCT_NAME "HerzrasenShot")
     target_sources(HerzrasenShot PRIVATE tools/snapshot.cpp ${HZ_SOURCES})
     target_include_directories(HerzrasenShot PRIVATE dsp src)
-    target_compile_definitions(HerzrasenShot PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_STANDALONE_APPLICATION=1
+    target_compile_definitions(HerzrasenShot PRIVATE JUCE_MODAL_LOOPS_PERMITTED=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_STANDALONE_APPLICATION=1
         JucePlugin_Build_Standalone=0 JUCE_ALSA=0 JUCE_JACK=0 JUCE_USE_XRANDR=0 JUCE_USE_XINERAMA=0 JUCE_USE_XCURSOR=0)
     target_link_libraries(HerzrasenShot PRIVATE HerzrasenData juce::juce_audio_utils juce::juce_recommended_config_flags)
 endif()
