@@ -333,7 +333,6 @@ struct Panel::Key : juce::Component
     juce::String legend, tip;
     int icon = 0;   /* 0 text, 1 REC, 2 PLAY, 3 STOP, 4 chain, 5 song, 6 heart (tap), 7 gear */
     juce::Colour colour = KEY_LIT;
-    bool grey = false;
     std::function<float()> lit;
     std::function<void(const juce::ModifierKeys &)> onDown;
     std::function<void()> onUp;
@@ -352,7 +351,7 @@ struct Panel::Key : juce::Component
         const float l = std::round(litNow * 10.0f) / 10.0f;
         if (dfui::stale(cache, cacheScale, density) || l != cacheLit) {
             const float sc = dfui::madeAt(cache, cacheScale, density);
-            cache = renderRectButton(w, h, seed, sc, icon ? juce::Colour(0xff202028) : colour, icon ? 0.0f : l * 0.35f, !grey);
+            cache = renderRectButton(w, h, seed, sc, icon ? juce::Colour(0xff202028) : colour, icon ? 0.0f : l * 0.35f, true);
             cacheLit = l;
             cacheScale = sc;
         }
@@ -361,7 +360,7 @@ struct Panel::Key : juce::Component
         g.drawImage(cache, juce::Rectangle<float>((float)cache.getWidth() / cacheScale, (float)cache.getHeight() / cacheScale).withCentre(ctr));
         const float on = litNow;
         if (icon == 0) {
-            auto f = font(grey ? 10.5f : 11.5f, true);
+            auto f = font(11.5f, true);
             const float tw = juce::GlyphArrangement::getStringWidth(f, legend);
             if (tw > w - 8.0f) f = f.withHorizontalScale(juce::jmax(0.72f, (w - 8.0f) / tw));
             g.setFont(f);
@@ -371,7 +370,7 @@ struct Panel::Key : juce::Component
                 g.setColour(colour.withAlpha(0.25f * on));
                 for (float o : {-1.2f, 1.2f}) g.drawText(legend, box.translated(o, 0.0f), juce::Justification::centred, false);
                 g.setColour(colour.interpolatedWith(juce::Colours::white, 0.5f).withAlpha(0.6f + 0.4f * on));
-            } else g.setColour(grey ? juce::Colour(0xff4a4c52) : juce::Colour(0xff9aa3ad).withAlpha(0.9f));
+            } else g.setColour(juce::Colour(0xff9aa3ad).withAlpha(0.9f));
             g.drawText(legend, box, juce::Justification::centred, false);
             return;
         }
@@ -1001,7 +1000,6 @@ void Panel::build()
     };
     /* the left column */
     auto *fn = key(108.0f, 368.0f, 70.0f, 58.0f, "FUNC");
-    fn->grey = true;
     fn->colour = juce::Colour(0xffe8e8e8);
     fn->lit = [this] {   /* (Shift held: FUNC); held on: it blinks softly */
         if (funcHold) return 0.65f + 0.35f * (float)std::sin(juce::Time::getMillisecondCounterHiRes() * 0.006);

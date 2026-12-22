@@ -8,6 +8,7 @@
 - Fixed: a scene pad works as the manual says: on while you hold it, FUNC + pad keeps it on.
 - Fixed: with DIRECT START, DIRECT JUMP or TEMP JUMP, a chain or a song still changes on the beat.
 - Fixed: SEQ history: a click on the top entry no longer undoes it.
+- FUNC only lights up while it is on.
 - SOUND: the tracks' names are readable. The display's M and N are no longer mixed up.
 - The sequencer no longer asks for memory while it plays.
 

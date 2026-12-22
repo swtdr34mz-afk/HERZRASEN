@@ -3,7 +3,7 @@
 ## Stand (22.12.2026): unabhängige Prüfung (Branch `standard-check`)
 - Neu: `HZ_STANDARDTEST=1 HerzrasenShot x.png` prüft das echte Plugin (Start = INIT, Projekt, Stille, Fenster, Gesten, Rechtsklick, FILL, SCENE, TEMP JUMP, HISTORY). CI-Job `standard`. `HZ_PICTURE=1`: nur das Bild, ohne den langen Sequencer-Lauf.
 - Behoben: siehe CHANGES unter dieser Version. Gesten über `src/Grip.h`. TEMP JUMP: `tempBack`, `autoNext` in `processBlock`.
-- Offen: MIDI Config (FUNC + FX rechts) zeigt nur einen Hinweis; CC 16-23 melden dem Host aus dem Audio-Thread; FUNC leuchtet immer; Step-Tasten ohne eigene Abnutzung; SEQ-Streifen: Rechtsklick = Lane, kein Host-Menü (Absicht).
+- Offen: MIDI Config (FUNC + FX rechts) zeigt nur einen Hinweis; CC 16-23 melden dem Host aus dem Audio-Thread; Step-Tasten ohne eigene Abnutzung; SEQ-Streifen: Rechtsklick = Lane, kein Host-Menü (Absicht).
 
 ## Stand (22.12.2026)
 - Sequencer-Uhr neu (`processBlock`, "THE CLOCK"): Blöcke schließen nahtlos an, DAW-Sprünge/Loops werden erkannt, Pattern-Wechsel mitten im Block (`cutAt`). `Transport::end`, `Engine::rebase`.

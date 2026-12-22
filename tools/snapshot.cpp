@@ -358,7 +358,26 @@ int main(int argc, char **argv)
     const float scale = argc > 2 ? (float)std::atof(argv[2]) : 1.0f;
     const int preset = argc > 3 ? std::atoi(argv[3]) : 1;
     if (std::getenv("HZ_STANDARDTEST")) return standardTest();
-    int fails = std::getenv("HZ_PICTURE") ? 0 : playbackTest();   /* (HZ_PICTURE=1: the picture alone, without the long run) */
+    if (std::getenv("HZ_PICTURE")) {   /* the picture alone: the preset as it opens, playing, no test traces (manual, homepage) */
+        HzProcessor p;
+        p.setCurrentProgram(preset);
+        p.setPlayConfigDetails(0, 2 * (1 + hz::NVOICE), 48000.0, 512);
+        p.prepareToPlay(48000.0, 512);
+        p.setInternalPlay(true);
+        juce::AudioBuffer<float> b(2 * (1 + hz::NVOICE), 512);
+        juce::MidiBuffer m;
+        for (int i = 0; i < 37; ++i) p.processBlock(b, m);
+        std::unique_ptr<juce::AudioProcessorEditor> ed(p.createEditor());
+        ed->setSize((int)std::lround(hzui::Panel::W * scale), (int)std::lround((hzui::Panel::H + hzui::Bar::H) * scale));
+        dynamic_cast<HzEditor *>(ed.get())->getPanel().poll();
+        juce::Image img(juce::Image::RGB, ed->getWidth(), ed->getHeight(), true);
+        { juce::Graphics g(img); ed->paintEntireComponent(g, true); }
+        auto f = juce::File::getCurrentWorkingDirectory().getChildFile(out);
+        f.deleteFile();
+        juce::FileOutputStream os(f);
+        return juce::PNGImageFormat().writeImageToStream(img, os) ? 0 : 1;
+    }
+    int fails = playbackTest();
     if (std::getenv("HZ_SEQTEST")) return fails;
     HzProcessor proc;
     proc.setCurrentProgram(preset);
