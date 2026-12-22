@@ -473,12 +473,13 @@ void HzProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuffe
     double bpm = bpmOf(value(gidx(G_TEMPO)));
     bool hostPlay = false;
     double hostPpq = 0.0;
+    bool hostPos = false, jumped = false;
     if (auto *ph = getPlayHead())
         if (auto pos = ph->getPosition()) {
             hostPlay = pos->getIsPlaying();
             if (auto b = pos->getBpm())   /* playing with the host: always its tempo; stopped: ours once it was tapped or set */
                 if (wrapperType != wrapperType_Standalone && (hostPlay || !ownTempo.load())) bpm = *b;
-            if (auto q = pos->getPpqPosition()) hostPpq = *q;
+            if (auto q = pos->getPpqPosition()) { hostPpq = *q; hostPos = true; }
         }
     if (wrapperType == wrapperType_Standalone) hostPlay = false;
     /* DAW mode: the host plays the pattern; the own sequencer stays quiet, but the panel still follows the host */
@@ -488,6 +489,28 @@ void HzProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuffe
     t.bpm = juce::jlimit(20.0, 400.0, bpm);
     const double spb = t.bpm / 60.0 / getSampleRate();
     const bool play = hostPlay || internalPlay.load();
+    /* THE CLOCK. A DAW's position is only roughly the last one plus the block (rounded to ticks, a float, jitter): taken
+       as it is, a step on the seam of two blocks plays twice or not at all. So every block starts exactly where the last
+       one ended, small differences are made up over the next ones, and a real jump (a loop, a click in the timeline) is
+       followed. */
+    double clk0 = 0.0, clk1 = 0.0;   /* this block, from and to, in beats */
+    if (hostPlay) {
+        const double len = n * spb;
+        if (!hostPos) hostPpq = clkRun ? clkNow : 0.0;   /* (a host that tells no position: counted here) */
+        double err = hostPpq - clkNow;
+        if (!clkRun || std::fabs(err) > 0.03 + 0.25 * len) {
+            jumped = clkRun;
+            /* a loop going round goes on exactly where the last block ended, one loop earlier: its first step was played
+               already if that block reached past the loop's end, else it plays now. A start a hair past a step plays it. */
+            const double lap = std::round((clkNow - hostPpq) * 96.0) / 96.0, grid = std::round(hostPpq * 96.0) / 96.0;
+            if (jumped) clkNow = std::fabs(clkNow - lap - hostPpq) < 0.002 ? clkNow - lap : hostPpq;
+            else clkNow = std::fabs(hostPpq - grid) < 0.002 ? grid : hostPpq;
+            err = hostPpq - clkNow;
+        }
+        hostPpq = clk0 = clkNow;
+        clkNow = clk1 = clk0 + len + juce::jlimit(-0.5 * len, 0.5 * len, err * juce::jmin(1.0, n / (0.05 * getSampleRate())));
+    }
+    clkRun = hostPlay;
     if (play && !wasPlaying) {
         internalPpq = 0.0;
         patStartPpq = hostPlay ? hostPpq : 0.0;
@@ -500,7 +523,10 @@ void HzProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuffe
     }
     wasPlaying = play;
     if (hostPlay) { t.playing = true; t.ppq = hostPpq; internalPlay.store(false); }
-    else if (internalPlay.load()) { t.playing = true; t.ppq = internalPpq; }
+    else if (internalPlay.load()) { t.playing = true; t.ppq = clk0 = internalPpq; clk1 = clk0 + n * spb; }
+    int cutAt = -1;             /* the queued pattern takes over inside this block, at this sample */
+    double cutPpq = 0.0;
+    const double spbNow = n > 0 && t.playing ? (clk1 - clk0) / n : spb;
     hostPlaying.store(hostPlay);
     bpmNow.store((float)t.bpm);
 
@@ -517,7 +543,7 @@ void HzProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuffe
                 const int mode = changeMode.load();
                 int want = nextPat.load();
                 /* near the end: the chain or the song picks the next pattern - once per pass (also when it is the same one) */
-                if (want < 0 && t.ppq - patStartPpq + n * spb >= len && nextDecidedAt != patStartPpq) {
+                if (want < 0 && clk1 - patStartPpq >= len && nextDecidedAt != patStartPpq) {
                     if (songMode.load() && !song.empty()) {
                         nextDecidedAt = patStartPpq;
                         want = song.advance();
@@ -535,11 +561,21 @@ void HzProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuffe
                 if (want >= 0 && (mode >= 1 || t.ppq - patStartPpq >= len)) {
                     curPat.store(nextPat.exchange(-1));
                     ++patVersion;
-                    if (mode != 2) { patStartPpq = t.ppq; e.restart(); }
+                    if (mode != 2) {
+                        const double due = patStartPpq + len;   /* (a block late at most: it still starts on its beat) */
+                        if (mode == 0 && t.ppq - due < 0.25) t.ppq = clk0 = due;
+                        patStartPpq = t.ppq;
+                        e.restart();
+                    }
                     if (rowPending >= 0) { rowPlaying = rowPending; rowPending = -1; }
                 }
+                else if (want >= 0 && clk1 - patStartPpq > len) {   /* SEQUENTIAL: exactly at the end, inside this block */
+                    cutPpq = patStartPpq + len;
+                    cutAt = juce::jmax(1, (int)std::ceil((cutPpq - clk0) / spbNow - 1.0e-6));
+                    if (cutAt >= n) { cutAt = -1; clk1 = cutPpq; if (hostPlay) clkNow = cutPpq; }   /* (less than a sample left: the next block starts with it) */
+                }
                 if (t.ppq - patStartPpq >= len && rowPending >= 0) { rowPlaying = rowPending; rowPending = -1; }   /* (the same pattern again: its next row) */
-                while (t.ppq - patStartPpq >= len) patStartPpq += len;
+                while (t.ppq - patStartPpq >= len) { patStartPpq += len; e.rebase(len); }
                 patSteps.store(steps);
                 patPos.store((int)((t.ppq - patStartPpq) / 0.25));
             }
@@ -638,10 +674,12 @@ void HzProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuffe
         hitFifo.finishedRead(cnt + m2);
     }
     int at = 0;
-    auto seg = [&](int from, int to) {
+    const int cutIdx = cutAt;
+    auto beatAt = [&, cutIdx](int i) { return i <= 0 ? clk0 : i >= n ? clk1 : i == cutIdx ? cutPpq : clk0 + i * spbNow; };
+    auto segNow = [&](int from, int to) {
         if (to <= from) return;
         Transport s = t;
-        s.ppq = t.ppq + from * spb;
+        s.ppq = beatAt(from) - patStartPpq; s.end = beatAt(to) - patStartPpq;
         float *o[2 * NVOICE];
         for (int i = 0; i < 2 * NVOICE; ++i) o[i] = outs[i] != nullptr ? outs[i] + from : nullptr;
         e.process(L + from, R + from, to - from, s, anyOut ? o : nullptr);
@@ -650,6 +688,24 @@ void HzProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuffe
             notesNow[(size_t)nNotesNow++].pos += from;
         }
         e.nMidiOut = 0;
+    };
+    auto seg = [&](int from, int to) {
+        if (cutAt >= from && cutAt < to && t.playing) {
+            segNow(from, cutAt);
+            const juce::SpinLock::ScopedTryLockType lk(lock);
+            if (lk.isLocked() && nextPat.load() >= 0) {   /* (not now: the next block does it) */
+                curPat.store(nextPat.exchange(-1));
+                patVersionEngine = ++patVersion;
+                patEngine = curPat.load();
+                e.pat = pats[(size_t)patEngine];
+                patStartPpq = cutPpq;
+                e.restart();
+                if (rowPending >= 0) { rowPlaying = rowPending; rowPending = -1; }
+            }
+            from = cutAt;
+            cutAt = -1;
+        }
+        segNow(from, to);
     };
     for (int i = 0; i < NTR; ++i) {
         e.midiMode[i] = (uint8_t)midiMode[(size_t)i].load();
@@ -710,7 +766,7 @@ void HzProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuffe
     for (int i = 0; i < 2 * NVOICE; ++i)
         if (hostOut[i] != nullptr && hostOut[i] != L && hostOut[i] != R)
             std::memcpy(hostOut[i], outs[i], sizeof(float) * (size_t)n);
-    if (t.playing && !hostPlay) internalPpq += n * spb;
+    if (t.playing && !hostPlay) internalPpq = clk1;
 
     /* what the panel shows */
     for (int i = 0; i < NTR; ++i) stepNow[i].store(dawFollow.load() ? e.stepAt(i, followPpq) : e.stepNow[i].load());

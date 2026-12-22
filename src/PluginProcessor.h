@@ -245,6 +245,8 @@ private:
     int poolVersionEngine = 0;
     std::vector<float> kit;
     double internalPpq = 0.0, patStartPpq = 0.0;
+    double clkNow = 0.0;        /* the clock while the DAW plays: where the last block ended */
+    bool clkRun = false;
     double nextDecidedAt = -1.0;
     std::vector<float> resBuf;                 /* (sized in prepareToPlay: 60 s) */
     int resPos = 0, resLen = 0, prevN = 0;
