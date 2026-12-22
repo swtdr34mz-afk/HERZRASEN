@@ -1,6 +1,8 @@
 # Changes
 
 ## Unreleased
+
+## 2.2
 - Fix: SEQ, Sample the input, Length: sets the length (it changed the track's speed). <!-- no-announce -->
 
 ## 2.1
