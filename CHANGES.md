@@ -1,6 +1,8 @@
 # Changes
 
 ## Unreleased
+
+## 2.1
 - Fixed: in the SOUND view a right click on a knob moved it instead of opening the DAW's menu (MIDI learn).
 - Fixed: writing automation: every drag of a knob (PANEL, SOUND, SEQ) is one clean move now, from the press to the release.
 - Fixed: FUNC + FILL keeps FILL on, as printed.
