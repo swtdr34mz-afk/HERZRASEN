@@ -323,7 +323,7 @@ private:
     /* the FX */
     std::vector<float> dlyL, dlyR;
     int dlyW = 0;
-    float dlyHL = 0, dlyHR = 0, dlyLL = 0, dlyLR = 0, dlyTime = -1.0f;
+    float dlyHL = 0, dlyHR = 0, dlyLL = 0, dlyLR = 0, dlyTime = -1.0f, dlyDip = 1.0f;
     struct Rev {
         std::vector<float> line[8];
         int len[8] = {}, pos[8] = {};
