@@ -9,6 +9,7 @@
 #include <cstring>
 #include <cstdio>
 #include <limits>
+#include "../common/swtd_delay.h"
 
 namespace hz
 {
@@ -974,15 +975,15 @@ void Engine::fxBlock(float *L, float *R, int n, double bpm)
     float grMax = 0.0f;
     for (int i = 0; i < n; ++i) {
         /* delay */
-        dlyTime += 0.0005f * (target - dlyTime);
+        const float dGain = swtd_dl_move(&dlyTime, &dlyDip, target, 0.0005f, 1.0f, sr);   /* (a jump dips and is there: no chirp, no bent echo) */
         float rp = (float)dlyW - dlyTime;
         while (rp < 0.0f) rp += (float)N;
         if (rp >= (float)N) rp = 0.0f;   /* (a hair below 0 rounds up to N) */
         const int r0 = (int)rp;
         const float fr = rp - (float)r0;
         const int r1 = (r0 + 1) % N;
-        const float yl = dlyL[(size_t)r0] * (1.0f - fr) + dlyL[(size_t)r1] * fr;
-        const float yr = dlyR[(size_t)r0] * (1.0f - fr) + dlyR[(size_t)r1] * fr;
+        const float yl = (dlyL[(size_t)r0] * (1.0f - fr) + dlyL[(size_t)r1] * fr) * dGain;
+        const float yr = (dlyR[(size_t)r0] * (1.0f - fr) + dlyR[(size_t)r1] * fr) * dGain;
         auto loopF = [&](float x, float &h, float &l) {
             l += lpAa * (x - l);
             h += hpA * (l - h);

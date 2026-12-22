@@ -1,6 +1,7 @@
 # Changes
 
 ## Unreleased
+- Fix: the echo no longer chirps when its TIME is thrown from one end to the other, and the first echo after a program change is in tune at once. <!-- no-announce -->
 
 ## 2.2
 - Fix: SEQ, Sample the input, Length: sets the length (it changed the track's speed). <!-- no-announce -->
