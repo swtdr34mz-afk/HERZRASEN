@@ -1,5 +1,9 @@
 # HANDOFF - HERZRASEN (in the spirit of the Analog Rytm MKII)
 
+## Stand (22.12.2026)
+- Sequencer-Uhr neu (`processBlock`, "THE CLOCK"): Blöcke schließen nahtlos an, DAW-Sprünge/Loops werden erkannt, Pattern-Wechsel mitten im Block (`cutAt`). `Transport::end`, `Engine::rebase`.
+- Prüfung: `HZ_SEQTEST=1 ...Shot x.png` (132 Läufe: fünf Uhren, Puffer, Tempi, Kette, DAW-Loop), läuft auch im normalen Snapshot mit.
+
 ## Stand (17.12.2026, abends)
 
 - SWTD Link um zwei Felder erweitert (swtd-common #76, gemergt): `extras` (Pattern hat Locks/Conditions/Retrigs/Noten/Micro/Slides) und `sampleIn` (Property, über die ein Host `"<note>|<datei>"` setzt; Note -1 = ausgewählter Track). HERZRASEN PR #36 schreibt/liest beides, Test im Snapshot ("swtd link").

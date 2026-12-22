@@ -1,6 +1,9 @@
 # Changes
 
 ## Unreleased
+- Fixed: in many DAWs the sequencer played steps twice or skipped them, depending on tempo and buffer size; with a DAW loop, step 1 could play twice. Every step now plays exactly once. <!-- no-announce -->
+- Fixed: in a chain, a song or a queued change, the next pattern started up to one buffer late and the old one played its first step once more. Patterns now change exactly on the beat. <!-- no-announce -->
+- Fixed: a rare random click (or a crash) from the delay. <!-- no-announce -->
 
 ## 1.9
 - trig conditions A:B, 1ST and the pass counts work again when the DAW loops or jumps back: they count the passes really played, not the song position

@@ -87,6 +87,7 @@ struct Transport {
     bool playing = false;
     double ppq = 0.0;           /* in beats, at the block's first sample */
     double bpm = 120.0;
+    double end = std::nan("");   /* where the block ends, in beats (NaN: from the tempo): the next one starts exactly there */
 };
 /* a sample: mono, at its own rate */
 struct SampleData {
@@ -256,6 +257,7 @@ public:
     std::atomic<float> level[NVOICE];       /* per output pair (the eight voices' outs) */
     std::atomic<float> mainLevel{0.0f};
     std::atomic<float> gainReduction{0.0f};  /* the compressor's, in dB (the display's meter) */
+    void rebase(double beats);               /* the pattern's next pass: the positions count from its start again */
     void restart() { wasPlaying = false; }   /* a new pattern: its loops counted from here */
     std::atomic<bool> panicReq{false};        /* STOP twice: every sound and every effect tail silenced at once */
     void panic();

@@ -9,13 +9,117 @@
 #include "SwtdLink.h"
 #include <cstdio>
 
+/* PLAYBACK with a DAW's clock as DAWs really tell it (exact, rounded to ticks, a float, jittering) and with the own
+ * PLAY: every step plays once, and in a chain every pattern starts exactly on its beat, never one block late. */
+struct FakeHost : juce::AudioPlayHead {
+    double ppq = 0.0, bpm = 125.0;
+    juce::Optional<PositionInfo> getPosition() const override
+    {
+        PositionInfo i;
+        i.setIsPlaying(true), i.setBpm(bpm), i.setPpqPosition(ppq);
+        return i;
+    }
+};
+static int playbackTest()
+{
+    int bad = 0, runs = 0;
+    static const char *const HOST[5] = { "DAW exact", "DAW ticks", "DAW float", "DAW jitter", "own PLAY" };
+    for (int host = 0; host < 5; ++host)
+        for (int blk : { 64, 441, 512, 1024 })
+            for (double bpm : { 120.0, 125.0, 133.7 })
+                for (int chained = 0; chained < 2; ++chained) {
+                    auto p = std::make_unique<HzProcessor>();
+                    p->setPlayConfigDetails(0, 2 * (1 + hz::NVOICE), 48000.0, blk);
+                    p->prepareToPlay(48000.0, blk);
+                    hz::Pattern a = p->pattern(0), b;
+                    for (auto &t : a.t) for (auto &s : t.s) s = hz::Step();
+                    for (auto &t : a.t) t.length = 16, t.speed = 4;
+                    b = a;
+                    for (int s = 0; s < 16; s += chained ? 4 : 1) a.t[0].s[s].type = b.t[1].s[s].type = hz::TRIG_NOTE;
+                    if (!chained) { auto &c = a.t[2].s[0]; c.type = hz::TRIG_NOTE, c.cond = hz::C_AB, c.condA = 1, c.condB = 2; }   /* every other pass */
+                    p->setPattern(0, a), p->setPattern(1, b);
+                    p->curPat.store(0);
+                    if (chained) p->setChain({ 0, 1 });
+                    FakeHost h;
+                    h.bpm = bpm;
+                    if (host < 4) p->setPlayHead(&h);
+                    else { auto *q = p->apvts.getParameter("tempo"); juce::ignoreUnused(q); p->setInternalPlay(true); }
+                    juce::AudioBuffer<float> buf(2 * (1 + hz::NVOICE), blk);
+                    juce::MidiBuffer m;
+                    juce::Random rnd(3);
+                    uint32_t n0 = 0, n1 = 0;
+                    int hits = 0, wrong = 0;
+                    double pos = 0.0;
+                    const double grid = chained ? 1.0 : 0.25;
+                    while (pos < 63.6) {
+                        h.ppq = host == 1 ? std::round(pos * 960.0) / 960.0 : host == 2 ? (double)(float)pos : host == 3 ? std::max(0.0, pos + (rnd.nextDouble() - 0.5) * 0.002) : pos;
+                        p->processBlock(buf, m);
+                        const double len = (host < 4 ? bpm : p->bpmNow.load()) / 60.0 * blk / 48000.0;
+                        const int d0 = (int)(p->firedNum(0) - n0), d1 = (int)(p->firedNum(1) - n1);
+                        n0 += (uint32_t)d0, n1 += (uint32_t)d1;
+                        if (d0 + d1 > 0) {
+                            hits += d0 + d1;
+                            const double g = std::ceil((pos - 0.004) / grid) * grid;   /* the step due in this block */
+                            if (g > pos + len + 0.004) ++wrong;
+                            const int bar = (int)std::floor(g / 4.0 + 1.0e-6);
+                            if (chained && (bar % 2 == 0 ? d1 : d0) > 0) ++wrong;
+                        }
+                        pos += len;
+                    }
+                    const int want = (int)std::ceil(pos / grid - 1.0e-9);
+                    ++runs;
+                    const int ab = (int)p->firedNum(2);
+                    if (hits != want || wrong > 0 || (!chained && ab != 8)) {
+                        ++bad;
+                        if (std::getenv("HZ_SEQTEST")) std::printf("  %-10s block %4d bpm %.1f %s: %d hits for %d, %d in the wrong place, A:B %d of 8\n", HOST[host], blk, bpm, chained ? "chain  " : "pattern", hits, want, wrong, chained ? 8 : ab);
+                    }
+                    p->setPlayHead(nullptr);
+                }
+    /* a loop of one bar in the DAW, going round in the middle of a block: sixteen steps a lap, none twice, none lost */
+    for (int blk : { 64, 441, 512, 1024 })
+        for (double bpm : { 120.0, 125.0, 133.7 }) {
+            auto p = std::make_unique<HzProcessor>();
+            p->setPlayConfigDetails(0, 2 * (1 + hz::NVOICE), 48000.0, blk);
+            p->prepareToPlay(48000.0, blk);
+            hz::Pattern a = p->pattern(0);
+            for (auto &t : a.t) for (auto &s : t.s) s = hz::Step();
+            for (auto &t : a.t) t.length = 16, t.speed = 4;
+            for (int s = 0; s < 16; ++s) a.t[0].s[s].type = hz::TRIG_NOTE;
+            a.t[1].s[0].type = hz::TRIG_NOTE;
+            p->setPattern(0, a), p->curPat.store(0);
+            FakeHost h;
+            h.bpm = bpm;
+            p->setPlayHead(&h);
+            juce::AudioBuffer<float> buf(2 * (1 + hz::NVOICE), blk);
+            juce::MidiBuffer m;
+            double pos = 0.0, all = 0.0;
+            while (all < 159.6) {
+                h.ppq = pos;
+                p->processBlock(buf, m);
+                const double len = bpm / 60.0 * blk / 48000.0;
+                pos += len, all += len;
+                if (pos >= 4.0 - 1.0e-9) pos = std::max(0.0, pos - 4.0);
+            }
+            const int hits = (int)p->firedNum(0), ones = (int)p->firedNum(1), want = (int)std::ceil(all / 0.25 - 1.0e-9);
+            ++runs;
+            if (hits != want || ones != 40) {
+                ++bad;
+                if (std::getenv("HZ_SEQTEST")) std::printf("  DAW loop   block %4d bpm %.1f: %d hits for %d, step 1 %d for 40\n", blk, bpm, hits, want, ones);
+            }
+            p->setPlayHead(nullptr);
+        }
+    std::printf("playback clock: %s (%d of %d runs wrong)\n", bad == 0 ? "passed" : "FAILED", bad, runs);
+    return bad == 0 ? 0 : 1;
+}
+
 int main(int argc, char **argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
     const juce::String out = argc > 1 ? argv[1] : "panel.png";
     const float scale = argc > 2 ? (float)std::atof(argv[2]) : 1.0f;
     const int preset = argc > 3 ? std::atoi(argv[3]) : 1;
-    int fails = 0;
+    int fails = playbackTest();
+    if (std::getenv("HZ_SEQTEST")) return fails;
     HzProcessor proc;
     proc.setCurrentProgram(preset);
     proc.setPlayConfigDetails(0, 2 * (1 + hz::NVOICE), 48000.0, 512);
