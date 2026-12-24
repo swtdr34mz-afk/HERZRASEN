@@ -947,7 +947,7 @@ void Panel::build()
             message(proc.changeMode.load() == 2 ? "DIRECT JUMP" : "SEQUENTIAL", "PATTERN CHANGE");
             return;
         }
-        proc.dawMode.store(!proc.dawMode.load());
+        proc.setDaw(!proc.dawMode.load());
         message(proc.dawMode.load() ? "DAW MODE" : "DAWLESS MODE", proc.dawMode.load() ? "MIDI NOTES PLAY THE PADS" : "THE SEQUENCER PLAYS");
     };
     auto *qper = key(378.0f, 130.0f, 56.0f, 36.0f, "QUICK");
@@ -1460,7 +1460,7 @@ void Panel::turn(int k, float dy, bool fine, bool all)
         proc.editCurrent([&](Pattern &p) { euclid(p.t[t], euclidPls, euclidStp, euclidRot); });
         return;
     case S_CHG: proc.changeMode.store(juce::jlimit(0, 3, proc.changeMode.load() + n)); return;
-    case S_DAW: proc.dawMode.store(n > 0); return;
+    case S_DAW: proc.setDaw(n > 0); return;
     case S_SEP: proc.apvts.getParameter("sep_outs")->setValueNotifyingHost(n > 0 ? 1.0f : 0.0f); return;
     default: break;
     }

@@ -1,5 +1,11 @@
 # HANDOFF - HERZRASEN (in the spirit of the Analog Rytm MKII)
 
+## Stand (24.12.2026)
+- SWTD Link mit Details wie ENDEGELÄNDE (`daw` im Zustand: 0 DAWLESS, 1 DAW, 2 der Host führt). Unterschied: hier beginnen kürzere Spuren mit jedem Pattern-Durchlauf neu, deshalb `Engine::hostLen` (Schritte des Patterns) und `hostPos`/`hostStep`; Durchläufe zählt `countPass` für beide Wege.
+- Behoben: kürzere Spur verlor ihren ersten Schritt am Pattern-Anfang (`passBeats`: `stepIndex` springt auch mitten im Block zurück).
+- Prüfung: `linkTest()` in tools/snapshot.cpp (`HZ_SEQTEST=1`). In D4WN selbst noch nicht zusammen ausprobiert.
+- Vorlage für die Drum-Machines mit festem Pattern: dieselbe Reihenfolge (writeLink, hostMessage, hostNote, scheduleHost, DAWLESS | DAW, Mutes im MIDI-Drag, linkTest).
+
 ## Stand (22.12.2026): unabhängige Prüfung (Branch `standard-check`)
 - Neu: `HZ_STANDARDTEST=1 HerzrasenShot x.png` prüft das echte Plugin (Start = INIT, Projekt, Stille, Fenster, Gesten, Rechtsklick, FILL, SCENE, TEMP JUMP, HISTORY). CI-Job `standard`. `HZ_PICTURE=1`: nur das Bild, ohne den langen Sequencer-Lauf.
 - Behoben: siehe CHANGES unter dieser Version. Gesten über `src/Grip.h`. TEMP JUMP: `tempBack`, `autoNext` in `processBlock`.

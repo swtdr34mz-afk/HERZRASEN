@@ -215,6 +215,17 @@ public:
     /* a hit from a pad or MIDI, now: vel 0..1, note in semitones */
     void hit(int track, float vel, int note = 0, float lenSec = 0.2f);
 
+    /* A HOST LEADS (D4WN's BEAT, SWTD Link): it says with a note when a step of a pattern plays; the step's locks, retrig,
+       condition, micro timing, note and swing are added here. Trigless locks go along by themselves. beats: the note's place
+       in the song. false: no step there (the caller plays a plain hit) */
+    bool host = false;
+    int hostPat = 0;
+    bool hostHit(int track, double beats);
+    int hostLen = 16;               /* that pattern's steps: a shorter track begins again with every pass, as it does alone */
+    int hostPlace(const TrackSeq &ts, int pattern, int steps, double beats);   /* the step that place is (-1: none); finds a clip that begins off the pattern's own grid */
+    int hostPos(int pattern, int steps, long k) const { const long all = std::max(1, steps); long s = (k - shift[pattern & 15]) % all; return (int)(s < 0 ? s + all : s); }
+    int hostStep(const TrackSeq &ts, long k) const { return hostPos(hostPat, hostLen, k) % std::max<int>(1, ts.length); }
+
     /* MIDI TRACKS: a track can play a MIDI note out instead of (MIDI) or as well as (BOTH) its own sound. The notes of
        one process() call land in midiOut (pos: the sample in that call); the caller reads them and sets nMidiOut = 0. */
     enum { MIDI_OFF, MIDI_ONLY, MIDI_BOTH };
@@ -227,6 +238,7 @@ public:
     uint8_t lfoMicro[NTR] = {};     /* 1: LFO 1 also moves the track's micro timing (its depth: up to half a step) */
     float lfoMicroVal[NTR] = {};
     long lmK[NTR][4] = {}; float lmV[NTR][4] = {};                /* the compressor listens to this track (-1: the whole mix) - a sidechain duck */           /* the LFOs' RND wave glides from value to value instead of stepping */
+    double passBeats = 0.0;                    /* how long the pattern is, in beats (0: not known) */
     int stepIndex(int track, long k) const;    /* 1: the slices sit on the sample's hits, not on a grid */
     /* the step a track is on at a host position (in beats) - for the running light while a host (D4WN) plays the
        pattern itself and the own sequencer is quiet (DAW mode) */
@@ -258,7 +270,7 @@ public:
     std::atomic<float> mainLevel{0.0f};
     std::atomic<float> gainReduction{0.0f};  /* the compressor's, in dB (the display's meter) */
     void rebase(double beats);               /* the pattern's next pass: the positions count from its start again */
-    void restart() { wasPlaying = false; }   /* a new pattern: its loops counted from here */
+    void restart() { wasPlaying = false; for (auto &a : arms) for (auto &x : a) x = {}; }   /* a new pattern: its loops counted from here */
     std::atomic<bool> panicReq{false};        /* STOP twice: every sound and every effect tail silenced at once */
     void panic();
     float ccFilter = 0.0f;                   /* MIDI CC 74: pushes every filter around its knob (-1..1) */
@@ -305,6 +317,11 @@ private:
     bool lastCond[NTR] = {};
     struct Ev { int pos; int track; int step; long k; float curve; bool retrig; };
     std::vector<Ev> evs;
+    struct Arm { bool on = false, due = false; long k = 0; int step = 0; double at = -1.0; };
+    Arm arms[NTR][2];               /* host: the step that plays and the one before (a late trig, a retrig still running) */
+    int shift[16] = {};             /* host: how far a pattern's step 1 lies from the song's grid (whole bars) */
+    void scheduleHost(int n, const Transport &tr);
+    void countPass(int track, long k, int stepI);
     void schedule(int n, const Transport &tr);
     bool condTrue(int track, const Step &s, long k);
     void fire(int track, int step, long k, float curve, bool retrig);

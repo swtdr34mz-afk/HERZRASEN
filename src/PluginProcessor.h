@@ -197,6 +197,9 @@ public:
     std::atomic<bool> padFold{true};                /* KEYS mode: only the scale's notes, one per pad */                    /* the compressor's key: a track (sidechain duck) or -1 the mix */               /* LFO RND glides */
     std::atomic<uint32_t> sceneMute[NSCENE];        /* the tracks a scene mutes while it is on (bit 31: it has its own) */              /* MULTI MAP: MIDI channel 1-12 plays track 1-12, chromatic */
     std::atomic<bool> dawMode{false};               /* DAW: the sequencer quiet, MIDI notes play the tracks */
+    std::atomic<bool> linked{false};                /* DAW, and the host is D4WN: its BEAT leads, a note is a step of a pattern with everything in it */
+    void setDaw(bool on) { linked = false; dawMode = on; }
+    uint32_t silentTracks() const;                  /* muted, or not in the solo, or silent in the scene that is on */
     std::atomic<int> uiView{0};                     /* the open view: 0 PANEL, 1 SEQ, 2 SOUND (kept with the song) */
     std::atomic<bool> liveRec{false};
     std::atomic<int> recCond{0};                    /* live recording: the condition the new trigs get (index into REC_CONDS) */               /* REC + PLAY: pads played go into the pattern */
@@ -275,7 +278,11 @@ private:
     std::vector<UserPreset> userPresets;
     int patternSteps(const hz::Pattern &p) const;
     void switchTo(int i);
-    void handleMidi(const juce::MidiMessage &m);
+    void handleMidi(const juce::MidiMessage &m, double hostBeats);
+    bool hostMessage(const juce::MidiMessage &m);
+    bool hostNote(int pattern, int track, double beats);
+    void writeLink(juce::ValueTree &t) const;
+    bool led = false;        /* (audio thread) this block: linked, and the host plays */
     juce::ValueTree projectTree() const;
     void loadProject(const juce::ValueTree &t);
     void factoryProject(int i);
