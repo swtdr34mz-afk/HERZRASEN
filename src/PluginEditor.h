@@ -38,7 +38,8 @@ public:
     void poll() { timerCallback(); }
 
 private:
-    enum { B_PREV, B_NEXT, B_PRESET, B_SAVE, B_SMALLER, B_BIGGER, B_STUDIO, B_MIDI, B_EDIT, B_AUDITION, NB };
+    enum { B_PREV, B_NEXT, B_PRESET, B_SAVE, B_SMALLER, B_BIGGER, B_STUDIO, B_MIDI, B_EDIT, B_AUDITION, B_DAW, NB };
+    bool shownDaw = false;
     bool dragging = false;
     juce::Rectangle<float> box(int b) const;
     void timerCallback() override;
