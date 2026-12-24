@@ -9,6 +9,7 @@
 #include "BinaryData.h"
 #include <cmath>
 #include <cstring>
+#include "../../common/SwtdPicture.h"
 
 using namespace hz;
 using dfui::renderKnob;
@@ -478,7 +479,7 @@ struct Panel::Pad : juce::Component
     juce::Image makeWear(float sc)
     {
         const auto lb = getLocalBounds().toFloat();
-        juce::Image im(juce::Image::ARGB, juce::jmax(1, (int)std::ceil(lb.getWidth() * sc)), juce::jmax(1, (int)std::ceil(lb.getHeight() * sc)), true);
+        juce::Image im = swtd::picture(juce::Image::ARGB, juce::jmax(1, (int)std::ceil(lb.getWidth() * sc)), juce::jmax(1, (int)std::ceil(lb.getHeight() * sc)), true);
         juce::Graphics g(im);
         g.addTransform(juce::AffineTransform::scale(sc));
         const float cs = L::PAD - 18.0f;
@@ -886,7 +887,7 @@ struct Panel::Display : juce::Component
         if (h != litHash || lit.isNull()) {
             litHash = h;
             const int W = juce::jmax(1, (int)std::ceil(b.getWidth() * density)), Hh = juce::jmax(1, (int)std::ceil(b.getHeight() * density));
-            lit = juce::Image(juce::Image::RGB, W, Hh, true);
+            lit = swtd::picture(juce::Image::RGB, W, Hh, true);
             juce::Graphics ig(lit);
             ig.fillAll(juce::Colour(0xff05070b));
             const float cw = (float)W / 128.0f, ch = (float)Hh / 64.0f;
@@ -906,7 +907,7 @@ struct Panel::Display : juce::Component
         /* the glass over it: the same sheet as over the frame (drawn once into a picture) */
         if (dfui::stale(glass, glassScale, density)) {
             const float sc = dfui::madeAt(glass, glassScale, density);
-            glass = juce::Image(juce::Image::ARGB, juce::jmax(1, (int)std::ceil(b.getWidth() * sc)), juce::jmax(1, (int)std::ceil(b.getHeight() * sc)), true);
+            glass = swtd::picture(juce::Image::ARGB, juce::jmax(1, (int)std::ceil(b.getWidth() * sc)), juce::jmax(1, (int)std::ceil(b.getHeight() * sc)), true);
             juce::Graphics gg(glass);
             gg.addTransform(juce::AffineTransform::translation(-(float)getX(), -(float)getY()).scaled(sc));
             glassSheen(gg, L::SCREEN, getBounds().toFloat());
@@ -2229,7 +2230,7 @@ juce::Image Panel::makeBackground(float sc)
     for (int i = 0; i < 4; ++i) text(g, juce::String(i + 1) + ":4", 1458.0f + 21.0f * (float)i, 748.0f, 7.5f, PRINT_W, true, 30.0f);
     /* the maker's logo (the real one), printed above the screen */
     {
-        const auto tag = juce::ImageCache::getFromMemory(BinaryData::swtdr34mztag_png, BinaryData::swtdr34mztag_pngSize);
+        const auto tag = swtd::soft(juce::ImageCache::getFromMemory(BinaryData::swtdr34mztag_png, BinaryData::swtdr34mztag_pngSize));
         if (tag.isValid()) {
             const auto r = juce::Rectangle<float>(215.0f, 215.0f * (float)tag.getHeight() / (float)tag.getWidth()).withCentre({L::SCREEN.getCentreX(), 72.0f});
             g.setOpacity(0.92f);
