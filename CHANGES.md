@@ -1,6 +1,8 @@
 # Changes
 
 ## Unreleased
+- Windows: the open window needs less CPU while knobs move, by automation or MIDI. It looks the same as before. <!-- no-announce -->
+- While you drag the window's corner one picture is stretched, and drawn sharp again the moment you stop. <!-- no-announce -->
 
 ## 2.4
 - D4WN: BEAT and HERZRASEN show the same steps now. The song or the pattern lies in BEAT, a step set on one side is there on the other, and HERZRASEN adds its locks, retrigs, conditions, slides and swing itself.
