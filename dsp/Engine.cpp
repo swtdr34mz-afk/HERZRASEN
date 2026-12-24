@@ -198,6 +198,10 @@ int Engine::stepIndex(int track, long k) const
         const int n = std::min(16, len - loopPage * 16);
         return loopPage * 16 + (int)(((k % n) + n) % n);
     }
+    if (passBeats > 0.0) {          /* the pattern begins again: so do its shorter tracks, also inside a block */
+        const long all = std::lround(passBeats * 4.0 * SPEED_VALUES[std::min<int>(pat.t[track].speed, 6)]);
+        if (all > 0) k = ((k % all) + all) % all;
+    }
     return (int)(((k % len) + len) % len);
 }
 
@@ -217,7 +221,7 @@ bool Engine::condTrue(int track, const Step &s, long k)
     const long loop = passOf(track, k);
     bool r = true, self = true;
     switch (s.cond) {
-    case C_PCT: r = rand01() * 100.0f < (float)PCT_VALUES[std::min<int>(s.condA, 20)]; break;
+    case C_PCT: r = host || rand01() * 100.0f < (float)PCT_VALUES[std::min<int>(s.condA, 20)]; break;
     case C_FILL: r = fill.load(); break;
     case C_NFILL: r = !fill.load(); break;
     case C_PRE: r = lastCond[track]; self = false; break;
@@ -258,6 +262,15 @@ void Engine::rebase(double beats)
     }
 }
 
+void Engine::countPass(int t, long k, int i)
+{
+    if (k == seenK[t]) return;
+    if (seenK[t] != LONG_MIN && (i < seenI[t] || (k < seenK[t] && i <= seenI[t]))) ++passN[t];
+    seenK[t] = k; seenI[t] = i;
+    const int slot = (int)(((k % 8) + 8) % 8);
+    passK[t][slot] = k; passV[t][slot] = passN[t];
+}
+
 void Engine::schedule(int n, const Transport &tr)
 {
     evs.clear();
@@ -266,6 +279,7 @@ void Engine::schedule(int n, const Transport &tr)
         for (auto &s : stepNow) s.store(-1);
         return;
     }
+    if (host) { scheduleHost(n, tr); return; }
     const double p0 = tr.ppq, p1 = tr.end;
     const double bps = std::max(1.0e-12, (p1 - p0) / n);   /* beats per sample */
     const float swing = 0.5f + gp(G_SWING) * 0.3f;
@@ -283,12 +297,7 @@ void Engine::schedule(int n, const Transport &tr)
         {   /* count the passes: every step that starts in this block, in order */
             const long k0 = (long)std::floor(p0 / stepLen + 1.0e-9), k1 = (long)std::floor(p1 / stepLen - 1.0e-9);
             for (long k = k0; k <= k1; ++k) {
-                if (k == seenK[t]) continue;
-                const int i = stepIndex(t, k);
-                if (seenK[t] != LONG_MIN && (i < seenI[t] || (k < seenK[t] && i <= seenI[t]))) ++passN[t];
-                seenK[t] = k; seenI[t] = i;
-                const int slot = (int)(((k % 8) + 8) % 8);
-                passK[t][slot] = k; passV[t][slot] = passN[t];
+                countPass(t, k, stepIndex(t, k));
             }
         }
         const long kNow = (long)std::floor(p0 / stepLen + 1.0e-9);
@@ -326,6 +335,85 @@ void Engine::schedule(int n, const Transport &tr)
     }
     wasPlaying = true;
     /* by position, equal ones in their order; in place (std::stable_sort asks for memory, and this is the audio thread) */
+    for (size_t i = 1; i < evs.size(); ++i) {
+        const Ev x = evs[i];
+        size_t j = i;
+        for (; j > 0 && evs[j - 1].pos > x.pos; --j) evs[j] = evs[j - 1];
+        evs[j] = x;
+    }
+}
+
+int Engine::hostPlace(const TrackSeq &ts, int pattern, int steps, double beats)
+{
+    const long k = (long)std::floor(beats * 4.0 + 0.06);
+    const int len = std::max<int>(1, ts.length), all = std::max(1, steps);
+    auto plays = [&](int p) { const Step &x = ts.s[p % len]; return x.type == TRIG_NOTE && !x.mute; };
+    const int p = hostPos(pattern, steps, k);
+    if (plays(p)) return p % len;
+    for (int b = 16; b < all; b += 16)          /* not where the pattern has it: the clip was moved by some bars */
+        if (const int q = (p + b) % all; plays(q)) { shift[pattern & 15] = (int)(((k - q) % all + all) % all); return q % len; }
+    return -1;
+}
+
+bool Engine::hostHit(int t, double beats)
+{
+    if (t < 0 || t >= NTR) return false;
+    const int i = hostPlace(pat.t[t], hostPat, hostLen, beats);
+    if (i < 0) return false;
+    const long k = (long)std::floor(beats * 4.0 + 0.06);
+    arms[t][1] = arms[t][0];
+    arms[t][0] = { true, true, k, i, beats * 4.0 - (double)k > 0.06 ? beats : -1.0 };   /* (the host swings: then its place counts) */
+    return true;
+}
+
+void Engine::scheduleHost(int n, const Transport &tr)
+{
+    const double p0 = tr.ppq, p1 = tr.end, stepLen = 0.25;
+    const double bps = std::max(1.0e-12, (p1 - p0) / n);
+    const float swing = 0.5f + gp(G_SWING) * 0.3f;
+    auto put = [&](double tm, int t, int i, long k, float curve, bool retrig) { evs.push_back({std::min(n - 1, std::max(0, (int)((tm - p0) / bps))), t, i, k, curve, retrig}); };
+    for (int t = 0; t < NTR; ++t) {
+        const TrackSeq &ts = pat.t[t];
+        const long kNow = (long)std::floor(p0 / stepLen + 1.0e-9);
+        if (!wasPlaying) {
+            startK[t] = kNow; lastCond[t] = false; rtOk[t] = false;
+            passN[t] = 0; seenK[t] = LONG_MIN; seenI[t] = 0;
+            for (int j = 0; j < 8; ++j) passK[t][j] = LONG_MIN;
+        }
+        for (long k = kNow; k <= (long)std::floor(p1 / stepLen - 1.0e-9); ++k) countPass(t, k, hostStep(ts, k));
+        stepNow[t].store(hostStep(ts, kNow));
+        auto place = [&](const Step &s, long k) {   /* early is not possible: the host's note is the earliest moment */
+            const double micro = std::max(0.0, ((double)s.micro + (lfoMicro[t] ? 12.0 * (double)lfoMicroVal[t] : 0.0)) / 24.0 * stepLen);
+            return (double)k * stepLen + micro + ((k & 1) && s.swing ? (swing - 0.5) * 2.0 * stepLen : 0.0);
+        };
+        for (long k = kNow - 1; k <= (long)std::floor(p1 / stepLen) + 1; ++k) {
+            const int i = hostStep(ts, k);
+            if (ts.s[i].type != TRIG_LOCK) continue;
+            const double tm = place(ts.s[i], k);
+            if (tm >= p0 && tm < p1) put(tm, t, i, k, 1.0f, false);
+        }
+        for (int a = 1; a >= 0; --a) {
+            Arm &x = arms[t][a];
+            if (!x.on) continue;
+            const Step &s = ts.s[x.step];
+            if (x.at < 0.0) x.at = place(s, x.k);     /* (once: a moving LFO never plays it twice) */
+            if (x.due) {
+                if (std::max(x.at, p0) >= p1) continue;
+                put(std::max(x.at, p0), t, x.step, x.k, 1.0f, false);
+                x.due = false;
+            }
+            if (!s.retrig) { x.on = false; continue; }
+            const double every = 4.0 / RTR_RATES[std::min<int>(s.rtrRate, 16)], span = std::max(1, (int)s.rtrLen) * 0.25 * stepLen;
+            for (int j = 1; j < 512 && j * every < span; ++j) {
+                const double tj = x.at + j * every;
+                if (tj >= p1) break;
+                if (tj < p0) continue;
+                put(tj, t, x.step, x.k, std::max(0.05f, std::min(2.0f, 1.0f + (float)s.rtrVel / 127.0f * (float)(j * every / span))), true);
+            }
+            if (x.at + span < p0) x.on = false;
+        }
+    }
+    wasPlaying = true;
     for (size_t i = 1; i < evs.size(); ++i) {
         const Ev x = evs[i];
         size_t j = i;

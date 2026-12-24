@@ -1,6 +1,10 @@
 # Changes
 
 ## Unreleased
+- D4WN: BEAT and HERZRASEN show the same steps now. The song or the pattern lies in BEAT, a step set on one side is there on the other, and HERZRASEN adds its locks, retrigs, conditions, slides and swing itself.
+- DAWLESS | DAW: a switch on top says who plays the pattern, this machine or the DAW.
+- Fix: a track shorter than the pattern lost its first step each time the pattern began again.
+- Dragging the pattern out as MIDI takes only what you hear: muted tracks stay out, and with a solo only those tracks go along.
 
 ## 2.3
 - Fix: the echo no longer chirps when its TIME is thrown from one end to the other, and the first echo after a program change is in tune at once. <!-- no-announce -->

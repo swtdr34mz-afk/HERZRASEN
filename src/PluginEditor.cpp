@@ -14,7 +14,7 @@ const juce::Colour YELLOW(0xffd4e2ee), AMBER(0xff84ff40);
 
 juce::Rectangle<float> Bar::box(int b) const
 {
-    static const float X[NB][2] = {{14, 40}, {60, 40}, {110, 430}, {552, 90}, {1486, 46}, {1540, 46}, {1164, 104}, {1278, 82}, {1050, 104}, {922, 118}};
+    static const float X[NB][2] = {{14, 40}, {60, 40}, {110, 430}, {552, 90}, {1486, 46}, {1540, 46}, {1164, 104}, {1278, 82}, {1050, 104}, {922, 118}, {734, 180}};
     return {X[b][0], 7.0f, X[b][1], (float)H - 14.0f};
 }
 
@@ -22,7 +22,8 @@ void Bar::timerCallback()
 {
     int n = proc.getCurrentProgram();
     auto t = juce::String(n + 1).paddedLeft('0', 2) + "  " + proc.getProgramName(n);
-    if (t != shown) {
+    if (t != shown || shownDaw != proc.dawMode.load()) {
+        shownDaw = proc.dawMode.load();
         shown = t;
         repaint();
     }
@@ -50,6 +51,28 @@ void Bar::paint(juce::Graphics &g)
             g.setColour(AMBER.darker(0.5f));
             g.setFont(font(15.0f, true));
             g.drawText(juce::String::fromUTF8("\xe2\x96\xbe"), r.removeFromRight(28.0f), juce::Justification::centred);
+            continue;
+        }
+        if (b == B_DAW) {   /* who plays the pattern: this machine (DAWLESS) or the DAW */
+            g.setColour(juce::Colour(0xff0b0806));
+            g.fillRoundedRectangle(r, 5.0f);
+            for (int k = 0; k < 2; ++k) {
+                auto h = r.withWidth(k == 0 ? 104.0f : r.getWidth() - 104.0f).withX(k == 0 ? r.getX() : r.getX() + 104.0f).reduced(3.0f);
+                const bool on = proc.dawMode.load() == (k == 1);
+                if (on) {
+                    g.setGradientFill(juce::ColourGradient(juce::Colour(0xff3e3a34), h.getX(), h.getY(), juce::Colour(0xff2a2824), h.getX(), h.getBottom(), false));
+                    g.fillRoundedRectangle(h, 4.0f);
+                }
+                const auto c = juce::Point<float>(h.getX() + 11.0f, h.getCentreY());
+                if (on) { g.setColour(juce::Colour(0xffffcf5c).withAlpha(0.28f)); g.fillEllipse(c.x - 7.0f, c.y - 7.0f, 14.0f, 14.0f); }
+                g.setColour(on ? juce::Colour(0xffffcf5c) : juce::Colour(0xff1c2a2c));
+                g.fillEllipse(c.x - 4.0f, c.y - 4.0f, 8.0f, 8.0f);
+                g.setColour(on ? juce::Colour(0xffeae2d2) : juce::Colour(0xff8f8676));
+                g.setFont(font(15.0f, true));
+                g.drawFittedText(k == 0 ? "DAWLESS" : "DAW", h.withTrimmedLeft(20.0f).toNearestInt(), juce::Justification::centred, 1, 0.8f);
+            }
+            g.setColour(juce::Colour(over ? 0xff6a5a40 : 0xff3c3428));
+            g.drawRoundedRectangle(r.reduced(0.5f), 5.0f, 1.2f);
             continue;
         }
         g.setGradientFill(juce::ColourGradient(juce::Colour(over ? 0xff4a4640 : 0xff3a3732), r.getX(), r.getY(),
@@ -81,9 +104,6 @@ void Bar::paint(juce::Graphics &g)
     g.setFont(font(15.0f, true));
     g.drawText("PRESET", juce::Rectangle<float>(660, 0, 80, (float)H), juce::Justification::centredLeft);
     g.drawText("SIZE", juce::Rectangle<float>(1410, 0, 70, (float)H), juce::Justification::centredRight);
-    g.setColour(juce::Colour(0xff8f8676));
-    g.setFont(font(13.0f, false));
-    g.drawFittedText(juce::String("right-click a step: lock it"), juce::Rectangle<float>(756, 0, 170, (float)H).toNearestInt(), juce::Justification::centredLeft, 1, 0.8f);
 }
 
 void Bar::presetMenu()
@@ -135,7 +155,7 @@ void Bar::presetMenu()
                             }
                         }
                         else if (r == 10003)
-                            proc.dawMode = !proc.dawMode.load();
+                            proc.setDaw(!proc.dawMode.load());
                         else if (r == 10004)
                             proc.multiMap = !proc.multiMap.load();
                         else if (r == 10005)
@@ -189,6 +209,7 @@ void Bar::mouseDown(const juce::MouseEvent &e)
     case B_BIGGER: if (onSize) onSize(0.1f); break;
     case B_STUDIO: view = view == 1 ? 0 : 1; if (onStudio) onStudio(); break;
     case B_EDIT: view = view == 2 ? 0 : 2; if (onStudio) onStudio(); break;
+    case B_DAW: proc.setDaw(e.position.x >= box(B_DAW).getX() + 104.0f); break;
     case B_AUDITION: padaudition::set(!padaudition::on()); break;
     default: break;
     }
