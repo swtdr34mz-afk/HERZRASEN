@@ -1,6 +1,8 @@
 # Changes
 
 ## Unreleased
+
+## 2.4
 - D4WN: BEAT and HERZRASEN show the same steps now. The song or the pattern lies in BEAT, a step set on one side is there on the other, and HERZRASEN adds its locks, retrigs, conditions, slides and swing itself.
 - DAWLESS | DAW: a switch on top says who plays the pattern, this machine or the DAW.
 - Fix: a track shorter than the pattern lost its first step each time the pattern began again.
