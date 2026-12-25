@@ -291,6 +291,44 @@ static int standardTest()
             let(press(z.x, z.y, SH), SH); const bool gone = p->sceneOn.load() == -1;
             ok(on && off && stays && over && back && gone, "SCENE: held, let go, FUNC + pad stays, back to it, off: " + juce::String((int)on) + juce::String((int)off) + juce::String((int)stays) + juce::String((int)over) + juce::String((int)back) + juce::String((int)gone));
         }
+        {   /* live recording: KEYS keeps the pad's pitch, PLAY takes the track's own; a muted trig is heard again */
+            const auto was = p->pattern(p->curPat.load());
+            p->editCurrent([](Pattern &q) { q.clear(); for (auto &s : q.t[6].s) s.mute = 1; }, "T");
+            p->liveRec.store(false);
+            p->setInternalPlay(true); run(*p, 2);
+            let(press(1190, 655, L), L);   /* REC */
+            const bool rec = p->liveRec.load();
+            let(press(227, 219, L), L);    /* PLAY: pad 7 */
+            const auto a = pn.padBounds(6).getCentre(), z = pn.padBounds(9).getCentre();
+            let(press(a.x, a.y, L), L); p->hit(6, 0.8f); run(*p, 1);
+            auto notes = [&](int t) { juce::StringArray n; for (auto &s : p->current().t[t].s) if (s.type == TRIG_NOTE && !s.mute) n.add(juce::String(s.note)); return n.joinIntoString(" "); };
+            const auto play = notes(6);
+            let(press(377, 219, L), L);    /* KEYS: pad 10, on the same track */
+            const int want = padNoteFor(9, p->padScale.load(), p->padFold.load());
+            for (int k = 0; k < 24; ++k) run(*p, 1);   /* (another step) */
+            let(press(z.x, z.y, L), L); run(*p, 1);
+            const auto keys = notes(6);
+            p->setInternalPlay(false); p->liveRec.store(false); run(*p, 2);
+            let(press(227, 219, L), L);
+            ok(rec && play == "127" && (keys == "127 " + juce::String(want) || keys == juce::String(want) + " 127"),
+               "REC: PLAY records '" + play + "', then KEYS '" + keys + "' (the pad's pitch: " + juce::String(want) + ")");
+            p->editCurrent([&](Pattern &q) { q = was; }, "T");
+        }
+        {   /* a step switched off in SOUND keeps what waits on it, as on the panel and in SEQ */
+            auto &so = dynamic_cast<HzEditor *>(ed.get())->getEdit();
+            const int t = p->selTrack.load();
+            p->editCurrent([&](Pattern &q) { auto &s = q.t[t].s[2]; s = Step(); s.type = TRIG_NOTE; s.setLock(TP_A_VOL, 0.25f); s.cond = C_PCT; s.condA = 6; }, "T");
+            juce::Point<float> at(-1.0f, -1.0f);
+            for (int y = 0; y < so.getHeight() && at.x < 0.0f; y += 6)
+                for (int x = 0; x < so.getWidth() && at.x < 0.0f; x += 6)
+                    if (so.stepAt({ (float)x, (float)y }) == 2) at = { (float)x + 4.0f, (float)y + 4.0f };
+            auto click = [&] { so.mouseDown(ev(so, at, at, L)); so.mouseUp(ev(so, at, at, L)); return p->current().t[t].s[2]; };
+            auto keeps = [](const Step &s) { return s.hasLock(TP_A_VOL) && s.cond == C_PCT && s.condA == 6; };
+            const bool found = at.x >= 0.0f;
+            const Step off = found ? click() : Step(), on = found ? click() : Step();
+            ok(found && off.type == TRIG_NONE && keeps(off) && on.type == TRIG_NOTE && keeps(on), "SOUND: a step switched off and on again keeps its locks and its condition");
+            p->editCurrent([&](Pattern &q) { q.t[t].s[2] = Step(); }, "T");
+        }
         {
             p->undoLabels.clear(), p->undoStack.clear();
             for (int i = 0; i < 3; ++i) { p->editCurrent([&](Pattern &q) { q.t[i].s[0].type = TRIG_NOTE; }, "E" + juce::String(i)); juce::Thread::sleep(700); }
@@ -346,6 +384,51 @@ static int standardTest()
             if (n0 + n1 < 8) ++wrong;
         }
         ok(wrong == 0, "a chain changes on the beat in every MODE" + (wrong ? " (" + juce::String(wrong) + " wrong)" : juce::String()));
+
+        /* a chain or a song switched on while another pattern plays: its first pattern is not left out */
+        auto bars = [&](HzProcessor &p, double &pos, int n) {
+            juce::String s;
+            const double beats = 120.0 / 60.0 * 512 / 48000.0;
+            for (int k = 0; k < n; ++k) {   /* to the middle of the next bar: what plays there */
+                const double mid = std::floor((pos + 2.0) / 4.0 + 1.0e-6) * 4.0 + 2.0;
+                while (pos < mid) { run(p, 1); pos += beats; }
+                s += juce::String(p.curPat.load());
+            }
+            return s;
+        };
+        {
+            auto p = fresh();
+            p->setInternalPlay(true);
+            double pos = 0.0;
+            juce::String s = bars(*p, pos, 1);
+            p->setChain({ 1, 2 });
+            s += bars(*p, pos, 4);
+            p->setChain({ 1, 2, 3 });        /* one more at its end while 2 plays: 3 is next */
+            s += bars(*p, pos, 4);
+            ok(s == "012123123", "CHAIN: from its first pattern on, a longer one goes on: " + s);
+            p->setInternalPlay(false); run(*p, 2);
+            p->setChain({ 5, 6 });
+            ok(p->curPat.load() == 5, "CHAIN: standing still its first pattern is picked at once");
+            juce::MemoryBlock st;
+            p->curPat.store(6);
+            p->getStateInformation(st);
+            auto q = fresh();
+            q->setStateInformation(st.getData(), (int)st.getSize());
+            q->setInternalPlay(true);
+            pos = 0.0;
+            const auto r = bars(*q, pos, 3);
+            ok(r == "656", "CHAIN: a project saved in the middle of it goes on from there: " + r);
+        }
+        {
+            auto p = fresh();
+            p->setSong(Song::fromPicks({ 1, 1, 2 }));
+            p->setInternalPlay(true);
+            double pos = 0.0;
+            juce::String s = bars(*p, pos, 1);
+            p->setSongMode(true);
+            s += bars(*p, pos, 6);
+            ok(s == "0112112", "SONG MODE: switched on while it plays, from its first row on: " + s);
+        }
     }
     std::printf("standard: %s\n", bad ? "FAILED" : "passed");
     return bad ? 1 : 0;

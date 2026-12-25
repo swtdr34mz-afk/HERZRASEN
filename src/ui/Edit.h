@@ -33,6 +33,7 @@ public:
     static const std::vector<Group> &groups();
     /* (the tests') the parameter of the knob at this place, -1: none */
     int knobAt(juce::Point<float> p) const { const auto w = at(p); return w.what == H_KNOB ? paramOf(w.a, w.b) : -1; }
+    int stepAt(juce::Point<float> p) const { const auto w = at(p); return w.what == H_STEP ? w.a : -1; }
 
 private:
     HzProcessor &proc;

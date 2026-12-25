@@ -251,8 +251,24 @@ void HzProcessor::selectPattern(int i)
 void HzProcessor::setChain(const std::vector<int> &c)
 {
     const juce::SpinLock::ScopedLockType l(lock);
+    /* a pattern more at its end: it goes on where it is. A new chain starts with its first pattern: standing still that
+       one is picked at once; while another one plays it comes next (it was left out the first time round) */
+    const bool longer = chain.size() > 1 && c.size() > chain.size() && std::equal(chain.begin(), chain.end(), c.begin());
     chain = c;
-    chainPos.store(0);
+    if (longer) return;
+    if (chain.size() > 1 && !playing() && chain[0] != curPat.load()) { curPat.store(chain[0]); nextPat.store(-1); ++patVersion; }
+    chainPos.store(chain.empty() || chain[0] == curPat.load() ? 0 : -1);
+}
+
+void HzProcessor::setSongMode(bool on)
+{
+    const juce::SpinLock::ScopedLockType l(lock);
+    /* (from PLAY a song starts at its first row anyway) */
+    if (on && playing() && !song.empty() && song.rows[(size_t)juce::jlimit(0, (int)song.rows.size() - 1, song.row)].pat != curPat.load()) {
+        song.cue();
+        rowPlaying = -1; rowPending = -1;
+    }
+    songMode.store(on);
 }
 
 void HzProcessor::resetMidiTracks()
@@ -411,13 +427,13 @@ int HzProcessor::saveStepAsSound(int track, int step)
 }
 
 /* ------------------------------------------------------------------------------------------ playing */
-void HzProcessor::hit(int track, float vel, int note)
+void HzProcessor::hit(int track, float vel, int note, int rec)
 {
     if (value(hz::gidx(hz::G_FIX)) > 0.5f) vel = std::max(1.0f / 127.0f, value(hz::gidx(hz::G_FIXVEL)));   /* FIXED VELOCITY */
     int a, c, b, m;
     hitFifo.prepareToWrite(1, a, c, b, m);
-    if (c > 0) hits[a] = {track, vel, note};
-    else if (m > 0) hits[b] = {track, vel, note};
+    if (c > 0) hits[a] = {track, vel, note, rec};
+    else if (m > 0) hits[b] = {track, vel, note, rec};
     hitFifo.finishedWrite(c + m);
     flashUntil[track] = juce::Time::getMillisecondCounter() + 90;
 }
@@ -833,7 +849,9 @@ void HzProcessor::processBlock(juce::AudioBuffer<float> &buffer, juce::MidiBuffe
                 if (lk.isLocked()) {
                     Step &s = pats[(size_t)curPat.load()].t[h.track].s[st];
                     s.type = TRIG_NOTE;
+                    s.mute = 0;                  /* (what is played in is heard again, on a muted trig too) */
                     s.vel = (uint8_t)juce::jlimit(1, 127, (int)(h.vel * 127.0f));
+                    s.note = (int8_t)h.rec;      /* KEYS mode: the pad's pitch */
                     s.micro = (int8_t)micro;
                     /* the trig's condition: FILL while FILL is on (as the hardware does), else the one chosen */
                     const auto rc = e.fill.load() ? RecCond{ hz::C_FILL, 0, 0, "" } : REC_CONDS[(size_t)juce::jlimit(0, NREC_COND - 1, recCond.load())];
@@ -1278,6 +1296,11 @@ void HzProcessor::loadProject(const juce::ValueTree &t)
         if (loadSample(f, i) < 0) samplePath[juce::jlimit(0, NSLOT - 1, i)] = f.getFullPathName();   /* (gone: the path kept) */
     }
     curPat.store(juce::jlimit(0, NPAT - 1, (int)t.getProperty("pat", 0)));
+    {   /* a chain saved in the middle of it goes on from there */
+        const juce::SpinLock::ScopedLockType l(lock);
+        const auto at = std::find(chain.begin(), chain.end(), curPat.load());
+        chainPos.store(at == chain.end() ? -1 : (int)(at - chain.begin()));
+    }
     changeMode.store((int)t.getProperty("mode", 0));
     { const auto d = t.getProperty("daw", 0).toString(); dawMode.store(d == "1" || d == "2" || d == "true"); linked.store(d == "2"); }
     multiMap.store((bool)t.getProperty("multiMap", false));

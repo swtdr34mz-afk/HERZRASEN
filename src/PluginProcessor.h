@@ -127,6 +127,7 @@ public:
     std::vector<int> chain;            /* the chain: patterns in turn (the message thread sets it under lock) */
     std::atomic<int> chainPos{0};
     void setChain(const std::vector<int> &c);
+    void setSongMode(bool on);         /* switched on while something else plays: the song's row comes next */
     /* SONG MODE: rows of (pattern, repeats); on, it plays them in turn from the top when playback starts */
     Song song;                         /* (the message thread changes it under lock) */
     std::atomic<bool> songMode{false};
@@ -180,7 +181,8 @@ public:
     std::atomic<float> quickPerf{1.0f};
 
     /* ---- playing */
-    void hit(int track, float vel, int note = 0);   /* a pad, now (the audio thread plays it at the next block) */
+    /* a pad, now (the audio thread plays it at the next block); rec: the note live recording writes, 127 the track's own */
+    void hit(int track, float vel, int note = 0, int rec = 127);
     void setInternalPlay(bool on);
     bool playing() const { return hostPlaying.load() || internalPlay.load(); }
     /* what the panel shows as playing: also the host playing the pattern in DAW mode (the running light) */
@@ -267,7 +269,7 @@ private:
     std::array<hz::Engine::MidiOut, hz::Engine::MAXMIDIOUT> notesNow{};   /* this block's notes (pos in the block) */
     int nNotesNow = 0;       /* the pattern start for which the chain/song already chose the next one */
     bool wasPlaying = false;
-    struct PadHit { int track; float vel; int note; };
+    struct PadHit { int track; float vel; int note; int rec; };
     juce::AbstractFifo hitFifo{64};
     PadHit hits[64];
     std::vector<float> outScratch;
