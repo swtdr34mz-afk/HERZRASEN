@@ -1146,7 +1146,7 @@ void Panel::build()
             songRec = false; patMode = false;
             const Song sg = Song::fromPicks(songPicks);
             proc.setSong(sg);
-            proc.songMode.store(!sg.empty());
+            proc.setSongMode(!sg.empty());
             message(sg.empty() ? juce::String("SONG EMPTY") : juce::String("SONG SET"), juce::String((int)sg.rows.size()) + " ROWS");
             return;
         }
@@ -1156,7 +1156,7 @@ void Panel::build()
             message("NEW SONG", "PICK PATTERNS, SONG = DONE");
             return;
         }
-        proc.songMode.store(!proc.songMode.load());
+        proc.setSongMode(!proc.songMode.load());
         message(proc.songMode.load() ? "SONG MODE ON" : "SONG MODE OFF", juce::String((int)proc.song.rows.size()) + " ROWS");
     };
     /* REC / PLAY / STOP, FILL, PAGE */
@@ -1536,7 +1536,7 @@ void Panel::padDown(int i, float vel, const juce::ModifierKeys &m)
     {
         const int nt = padNoteFor(i, proc.padScale.load(), proc.padFold.load());
         if (nt == -999) return;   /* outside the scale: silent */
-        proc.hit(sel(), vel, nt);
+        proc.hit(sel(), vel, nt, nt);
         if (stepRec) stepRecWrite(sel(), vel, nt);
     }
         return;
@@ -1718,7 +1718,7 @@ void Panel::songMenu()
         Song s = proc.songCopy();
         auto &rows = s.rows;
         if (res == 1) rows.push_back({ cur, 1 });
-        else if (res == 2) { proc.songMode.store(!proc.songMode.load()); return; }
+        else if (res == 2) { proc.setSongMode(!proc.songMode.load()); return; }
         else if (res == 3) rows.clear();
         else if (res >= 30000) {
             const int r = (res - 30000) / 300, l = (res - 30000) % 300;
@@ -1895,6 +1895,7 @@ void Panel::stepRecWrite(int track, float vel, int note)
     proc.editCurrent([&](Pattern &p) {
         Step &st = p.t[track].s[s];
         st.type = TRIG_NOTE;
+        st.mute = 0;
         st.vel = (uint8_t)juce::jlimit(1, 127, (int)std::lround(vel * 127.0f));
         st.note = (int8_t)note;
     });

@@ -395,7 +395,7 @@ void Edit::mouseDown(const juce::MouseEvent &e)
         if (e.mods.isPopupMenu()) { lockS = lockS == s ? -1 : s; break; }   /* hold the step (again: let go) */
         proc.editCurrent([&](Pattern &p) {
             Step &st = p.t[t].s[s];
-            if (st.type == TRIG_NOTE) st.clear();
+            if (st.type == TRIG_NOTE) st.type = TRIG_NONE;   /* off: its locks and condition wait for it, as on the panel and in SEQ */
             else st.type = TRIG_NOTE;
         }, juce::String(TR_SHORT[t]) + " STEP " + juce::String(s + 1));
         break;

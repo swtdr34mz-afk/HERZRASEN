@@ -14,6 +14,7 @@ struct Song
 
     bool empty() const { return rows.empty(); }
     void restart() { row = 0; rep = 0; }
+    void cue() { rep = -1; }                    /* something else plays now: the row it is on comes next, whole */
     int first() const { return rows.empty() ? -1 : rows[0].pat; }
 
     /* at the end of a pattern: the pattern that plays next */

@@ -99,8 +99,8 @@ TIPS = [
  ("FUNC", "Second functions. Click to latch, or hold Shift."), ("TRK", "Pads select tracks without playing."),
  ("REPEAT", "A held pad repeats in 1/16."), ("YES", "Save the kit; on a held step: save it as a sound; on SAMPLE: load a sample."),
  ("NO", "Let go of the held step. FUNC: reload the kit."), ("STEP", "Trig settings. FUNC: EUCLID or STEP 2."),
- ("SYNTH", "The machine's knobs."), ("SAMPLE", "The sample layer. FUNC: SAMPLE 2."), ("FILTER", "The filter. FUNC: FILTER 2."),
- ("AMP", "Envelope, drive, sends. FUNC: COMP."), ("LFO", "LFO 1. FUNC: LFO 2."), ("FILL", "Held: fill. FUNC: keep it on."),
+ ("SYNTH", "The machine's knobs. FUNC: DELAY."), ("SAMPLE", "The sample layer, again: SAMPLE 2. FUNC: REVERB."), ("FILTER", "The filter, again: FILTER 2. FUNC: DIST."),
+ ("AMP", "Envelope, drive, sends. FUNC: COMP."), ("LFO", "LFO 1, again (or FUNC): LFO 2."), ("FILL", "Held: fill. FUNC: keep it on."),
  ("PAGE", "Next 16 steps. FUNC: the pattern's length."), ("MODE", "How a new pattern takes over."),
 ]
 def esc(s): return s.replace('\\', '\\\\').replace('"', '\\"')

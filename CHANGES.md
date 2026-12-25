@@ -1,6 +1,10 @@
 # Changes
 
 ## Unreleased
+- Live recording in KEYS mode keeps the pitch of the pads: the line you play is the line you get back. A muted trig you record on plays again. <!-- no-announce -->
+- CHAIN and SONG MODE start with their first pattern, also when you switch them on while another one plays (it was skipped the first time round). Standing still, a new chain picks its first pattern at once. <!-- no-announce -->
+- SOUND view: a step you switch off keeps its locks and its condition, as on the panel and in SEQ. <!-- no-announce -->
+- The tooltips of the page keys name the right FUNC pages. <!-- no-announce -->
 
 ## 2.5
 - Windows: the open window needs less CPU while knobs move, by automation or MIDI. It looks the same as before. <!-- no-announce -->
