@@ -193,6 +193,21 @@ static int standardTest()
         ed.reset(q->createEditor());
         ok(std::abs(ed->getWidth() - w2) <= 2, "size kept for a new instance: " + juce::String(ed->getWidth()));
         ed.reset();
+        {   /* the size is this plugin's own: it once lay in T000R!'s file, and the two changed each other's window */
+            const auto data = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory);
+            const auto other = data.getChildFile("T000R").getChildFile("window.txt");
+            const juce::String before = other.existsAsFile() ? other.loadFileAsString() : juce::String();
+            other.getParentDirectory().createDirectory();
+            other.replaceWithText("0.9000");
+            auto r = fresh();
+            ed.reset(r->createEditor());
+            const int w3 = ed->getWidth();
+            ed->setSize((int)(W * 0.45), (int)std::lround(H * 0.45));
+            ed.reset();
+            ok(std::abs(w3 - w2) <= 2 && other.loadFileAsString() == "0.9000" && data.getChildFile("HERZRASEN").getChildFile("window.txt").existsAsFile(),
+               "the window's size is not shared with T000R!: " + juce::String(w3) + ", its file " + other.loadFileAsString());
+            if (before.isEmpty()) other.deleteFile(); else other.replaceWithText(before);
+        }
         q->uiScale.store(3.9f), q->uiScaleSet.store(true);
         ed.reset(q->createEditor());
         ok(ed->getWidth() <= area.getWidth() && ed->getHeight() <= area.getHeight(), "a huge kept size fits the screen: " + juce::String(ed->getWidth()) + " x " + juce::String(ed->getHeight()));

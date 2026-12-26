@@ -1,5 +1,8 @@
 # HANDOFF - HERZRASEN (in the spirit of the Analog Rytm MKII)
 
+## Stand (27.12.2026)
+- Behoben: die Fenstergröße lag in der Datei von T000R! (`src/WindowSize.h`, kopiert), jetzt in `HERZRASEN/window.txt`. Test in tools/snapshot.cpp (`HZ_STANDARDTEST=1`).
+
 ## Stand (25.12.2026)
 - Behoben: Live-Aufnahme im KEYS-Modus speichert die Tonhöhe (`PadHit::rec`), eine CHAIN beginnt mit ihrem ersten Pattern (`setChain`, `chainPos` -1 = "kommt als Nächstes"), SONG MODE ebenso (`setSongMode`, `Song::cue`), SOUND: Step aus behält Locks und Condition, Tooltips der Seitentasten.
 - Prüfung: vier neue Punkte im Standard-Test (`HZ_STANDARDTEST=1`): REC, SOUND, CHAIN, SONG MODE.

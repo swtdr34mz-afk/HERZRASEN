@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MPL-2.0
- * Copyright (C) 2026 swtdr34mz (T000R!) */
+ * Copyright (C) 2026 swtdr34mz (HERZRASEN) */
 /* The window's size: kept with the project (the processor's uiScale), and the last size used anywhere as the start
  * for a new instance - so the window opens as large as it was left, also after closing and reopening the DAW. */
 #pragma once
@@ -9,7 +9,7 @@ namespace winsize
 {
 inline juce::File file()
 {
-    return juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getChildFile("T000R").getChildFile("window.txt");
+    return juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getChildFile("HERZRASEN").getChildFile("window.txt");
 }
 /* the scale last used in any instance, or def */
 inline double last(double def)
