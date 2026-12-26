@@ -1,6 +1,8 @@
 # Changes
 
 ## Unreleased
+
+## 2.7
 - The window keeps its own size: it was stored in the same place as T000R!'s, so resizing one also changed the other the next time it opened. The first new instance after this update opens in the standard size, your projects keep theirs. <!-- no-announce -->
 
 ## 2.6
