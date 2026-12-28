@@ -636,6 +636,32 @@ int main()
         const float open = tail(1.0f), shortT = tail(0.3f);
         CHECK(open > 1.0e-4f && shortT < open * 0.05f, "amp decay does nothing with hold at its end: tail %.5f vs %.5f", shortT, open);
     }
+    {   /* a new hit while the old one still sounds: it goes on from there, without a jump - a sixteenth later and twice
+         * within the 3 ms fade, the filter open or in use (the attack's own first sample is not counted) */
+        const float SRT = 48000.0f;
+        for (int filt = 0; filt < 3; ++filt)
+            for (int gap : {24, 48, 96, 6000}) {
+                float worst = 0.0f, level = 0.0f;
+                for (int off = 0; off < 40; ++off) {
+                    auto e = fresh(SRT), c = fresh(SRT);
+                    for (Engine *x : {e.get(), c.get()}) {
+                        x->setParam(pidx(T_LT, TP_A_DEC), 0.9f);
+                        if (filt) x->setParam(pidx(T_LT, TP_F_FRQ), 0.45f), x->setParam(pidx(T_LT, TP_F_RES), filt == 2 ? 0.7f : 0.0f);
+                    }
+                    float l = 0.0f, r = 0.0f;
+                    auto go = [&](Engine &x, int n) { for (int i = 0; i < n; ++i) { l = r = 0.0f; x.process(&l, &r, 1, Transport()); } return l; };
+                    go(*c, 480); c->hit(T_LT, 1.0f);
+                    const float cold = go(*c, 1);
+                    go(*e, 480); e->hit(T_LT, 1.0f);
+                    if (gap < 200) { go(*e, 4800 + off * 25); e->hit(T_LT, 1.0f); }
+                    const float before = go(*e, gap < 200 ? gap : gap + off * 25);
+                    e->hit(T_LT, 1.0f);
+                    worst = std::max(worst, std::fabs(go(*e, 1) - before - cold));
+                    level = std::max(level, std::fabs(before));
+                }
+                CHECK(level > 0.05f && worst < 0.01f, "hit again after %.1f ms, filter %d: a jump of %.3f (the old hit at %.3f)", gap / 48.0, filt, worst, level);
+            }
+    }
     std::printf("%d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }
