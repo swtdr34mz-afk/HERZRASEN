@@ -1,5 +1,8 @@
 # HANDOFF - HERZRASEN (in the spirit of the Analog Rytm MKII)
 
+## Stand (28.12.2026)
+- Behoben: Knackser, wenn ein Schlag in den noch klingenden fällt (`fire`: `tailOut` = letzter Ausgabewert `lastY`, auch mitten im 3-ms-Fade; Filter und Drive starten neu, sonst klingt der alte Schlag doppelt). Test in tests/engine_tests.cpp ("hit again").
+
 ## Stand (27.12.2026)
 - Behoben: die Fenstergröße lag in der Datei von T000R! (`src/WindowSize.h`, kopiert), jetzt in `HERZRASEN/window.txt`. Test in tools/snapshot.cpp (`HZ_STANDARDTEST=1`).
 

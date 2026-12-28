@@ -511,7 +511,13 @@ void Engine::trigger(int track, float vel, int note, float lenSec, const Step *s
     Voice &v = voice[voiceOf(track)];
     const bool syn = !s || s->synTrig, smpT = !s || s->smpTrig, envT_ = !s || s->envTrig, lfoT = !s || s->lfoTrig;
     /* the hit before fades out under the new one (a shared voice: the partner is cut off) */
-    if (v.active) { v.tailFade = 1.0f; }
+    /* (from what it put out last: also when the hit before that is still fading, a retrig within 3 ms) */
+    if (v.active || v.tailFade > 0.0f) {
+        v.tailOut = v.lastY; v.tailSide = v.lastSide; v.tailFade = 1.0f;
+        /* the old hit lives on in that fade alone: what the filters and the drive still hold of it would sound twice */
+        v.filt.reset(); v.bwHp.reset(); v.bwLp.reset();
+        v.lp1 = v.hp1 = v.satPrev = v.odPrev = 0.0f;
+    }
     const int snd = s && s->sound >= 0 && s->sound < NPOOL && pool[s->sound].used ? s->sound : -1;
     const int mach = snd >= 0 ? pool[snd].mach : machineOf(track);
     const bool newTrack = v.track != track || v.sound != snd;
@@ -882,7 +888,7 @@ float Engine::voiceTick(Voice &v, const float *)
 
 void Engine::panic()
 {
-    for (auto &v : voice) { v.active = false; v.tailFade = 0.0f; v.tailOut = 0.0f; v.slDur = 0.0f; }
+    for (auto &v : voice) { v.active = false; v.tailFade = 0.0f; v.tailOut = v.tailSide = v.lastY = v.lastSide = 0.0f; v.slDur = 0.0f; }
     std::fill(dlyL.begin(), dlyL.end(), 0.0f);
     std::fill(dlyR.begin(), dlyR.end(), 0.0f);
     for (auto &l : rev.line) std::fill(l.begin(), l.end(), 0.0f);
@@ -965,15 +971,17 @@ void Engine::process(float *L, float *R, int n, const Transport &tr, float *cons
                     Voice &v = voice[vi];
                     if (!v.active && v.tailFade <= 0.0f) continue;
                     const int oi = v.track >= 0 ? TR_VOICE[v.track] : 0;   /* its output pair */
-                    v.xtalk = voice[(vi + 1) % NTR].tailOut;   /* the neighbour's last sample */
+                    v.xtalk = voice[(vi + 1) % NTR].lastY;   /* the neighbour's last sample */
                     float y = v.active ? voiceTick(v, nullptr) : 0.0f;
+                    float sw = v.active ? v.sideOut : 0.0f;
                     if (v.tailFade > 0.0f) {
                         y += v.tailOut * v.tailFade;
+                        sw += v.tailSide * v.tailFade;
                         v.tailFade -= 1.0f / (0.003f * sr);
-                    } else v.tailOut = y;
-                    if (v.tailFade <= 0.0f) v.tailOut = y;
+                    }
+                    v.lastY = y;
+                    v.lastSide = sw;
                     const VoiceCoef &b = v.vc;
-                    const float sw = v.active ? v.sideOut : 0.0f;
                     const float l = y * b.panL + sw, r = y * b.panR - sw;   /* (+ a stereo sample's side) */
                     if (vo[2 * oi]) { vo[2 * oi][i] += l; if (vo[2 * oi + 1]) vo[2 * oi + 1][i] += r; }
                     if (!vo[2 * oi] || outsAlsoMix) { bufML[(size_t)i] += l; bufMR[(size_t)i] += r; }

@@ -186,6 +186,8 @@ struct Voice {
     float ahold = 0.0f;
     float cutSm = -1.0f;
     float tailOut = 0.0f, tailFade = 0.0f;   /* the hit before: faded out under this one */
+    float tailSide = 0.0f;                   /* (and a stereo sample's side of it) */
+    float lastY = 0.0f, lastSide = 0.0f;     /* what the voice put out last, that fade included */
     float quiet = 0.0f;             /* seconds below the threshold */
     float srcAbs = 0.0f;            /* the source's level (machine and sample) */
     /* the trig's locks (NaN: the knob) and what the LFO adds */

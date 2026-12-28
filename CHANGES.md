@@ -1,6 +1,7 @@
 # Changes
 
 ## Unreleased
+- Fixed: a click when a track is hit again while it still sounds, most with the filter in use and on fast retrigs. The old hit now fades out from exactly where it was, and the filter starts fresh with every hit. <!-- no-announce -->
 
 ## 2.7
 - The window keeps its own size: it was stored in the same place as T000R!'s, so resizing one also changed the other the next time it opened. The first new instance after this update opens in the standard size, your projects keep theirs. <!-- no-announce -->
