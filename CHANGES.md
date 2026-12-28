@@ -1,6 +1,8 @@
 # Changes
 
 ## Unreleased
+
+## 2.8
 - Fixed: a click when a track is hit again while it still sounds, most with the filter in use and on fast retrigs. The old hit now fades out from exactly where it was, and the filter starts fresh with every hit. <!-- no-announce -->
 
 ## 2.7
