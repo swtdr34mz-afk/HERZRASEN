@@ -177,7 +177,9 @@ void Bar::saveDialog()
     dialog->addTextEditor("name", suggest.startsWith("MY ") ? suggest : "MY " + suggest, "Name");
     dialog->addButton("SAVE", 1, juce::KeyPress(juce::KeyPress::returnKey));
     dialog->addButton("Cancel", 0, juce::KeyPress(juce::KeyPress::escapeKey));
-    dialog->enterModalState(true, juce::ModalCallbackFunction::create([this](int r) {
+    juce::Component::SafePointer<juce::Component> open(this);
+    dialog->enterModalState(true, juce::ModalCallbackFunction::create([this, open](int r) {
+        if (open == nullptr) return;   /* (the window was closed while the dialog was open) */
         juce::String name = dialog ? dialog->getTextEditorContents("name") : juce::String();
         // the window does not close by itself (it is ours, not deleted when dismissed): hide it, free it after the callback
         if (dialog)
