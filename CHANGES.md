@@ -1,6 +1,8 @@
 # Changes
 
 ## Unreleased
+
+## 2.9
 - Fix: closing the window while the save dialog is open no longer crashes the DAW <!-- no-announce -->
 
 ## 2.8
