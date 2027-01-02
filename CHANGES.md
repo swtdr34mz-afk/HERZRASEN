@@ -1,6 +1,7 @@
 # Changes
 
 ## Unreleased
+- Closing the plugin window while a menu is open no longer risks a crash <!-- no-announce -->
 
 ## 3.0
 - **STEMS**: one click and every drum is a WAV of its own, plus the whole mix, all the same length from the first beat on. They land in Documents/swtdr34mz/HERZRASEN/Stems <!-- no-announce -->

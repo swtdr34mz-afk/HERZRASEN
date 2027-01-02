@@ -139,7 +139,8 @@ void Bar::presetMenu()
     }
     m.addItem(10004, "Multi map (MIDI channel 1-12 plays track 1-12 over the keyboard, C3 = its pitch)", true, proc.multiMap.load());
     m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this).withTargetScreenArea(localAreaToGlobal(box(B_PRESET).toNearestInt())),
-                    [this](int r) {
+                    [this, here = juce::Component::SafePointer<juce::Component>(this)](int r) {
+                        if (r == 0 || here == nullptr) return;   /* (nothing chosen, or the window was closed under the open menu: this is gone) */
                         if (r == 10000) {
                             auto f = HzProcessor::presetFolder();
                             f.createDirectory();
