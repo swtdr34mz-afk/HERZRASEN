@@ -1760,7 +1760,8 @@ void Panel::sceneMuteMenu(int sc)
     m.addItem(1, "Take the mutes as they are now", proc.mutes.load() != 0);
     for (int t = 0; t < NTR; ++t) m.addItem(100 + t, juce::String(TR_SHORT[t]), true, (cur >> t) & 1u);
     m.addItem(2, "No mutes in this scene", cur != 0);
-    m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this).withMousePosition(), [this, sc](int r) {
+    m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this).withMousePosition(), [this, sc, here = juce::Component::SafePointer<juce::Component>(this)](int r) {
+        if (r == 0 || here == nullptr) return;   /* (nothing chosen, or the window was closed under the open menu: this is gone) */
         uint32_t v = proc.sceneMute[sc].load() & 0xfffu;
         if (r == 1) v = proc.mutes.load() & 0xfffu;
         else if (r == 2) v = 0;
@@ -1779,7 +1780,8 @@ void Panel::scaleMenu()
     for (int k = 0; k < NPADSCALE; ++k) m.addItem(1 + k, PAD_SCALES[k].name, true, proc.padScale.load() == k);
     m.addSeparator();
     m.addItem(100, "Fold: only the scale's notes, one per pad", proc.padScale.load() != 0, proc.padFold.load());
-    m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this).withMousePosition(), [this](int r) {
+    m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this).withMousePosition(), [this, here = juce::Component::SafePointer<juce::Component>(this)](int r) {
+        if (r == 0 || here == nullptr) return;   /* (nothing chosen, or the window was closed under the open menu: this is gone) */
         if (r >= 1 && r <= NPADSCALE) proc.padScale.store(r - 1);
         else if (r == 100) proc.padFold.store(!proc.padFold.load());
         else return;

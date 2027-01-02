@@ -715,7 +715,8 @@ void Studio::tileMenu(int pi)
     m.addItem(1, "Copy");
     m.addItem(2, proc.patClipFrom >= 0 ? "Paste " + HzProcessor::patName(proc.patClipFrom) + " here" : juce::String("Paste"), proc.patClipFrom >= 0);
     m.addItem(3, "Clear");
-    m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this).withMousePosition(), [this, pi, nm](int r) {
+    m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this).withMousePosition(), [this, pi, nm, here = juce::Component::SafePointer<juce::Component>(this)](int r) {
+        if (r == 0 || here == nullptr) return;   /* (nothing chosen, or the window was closed under the open menu: this is gone) */
         if (r == 1) proc.copyPatternToClip(pi);
         else if (r == 2) proc.pastePatternFromClip(pi);
         else if (r == 3) proc.editPattern(pi, [](Pattern &p) { p.clear(); }, "PATTERN " + nm + " CLEARED");
@@ -846,7 +847,8 @@ void Studio::trackMenu(int t)
         m.addSubMenu("Sample the input", sm);
     }
     addMidiMenu(m, proc, t);
-    m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this), [this, t](int r) {
+    m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this), [this, t, here = juce::Component::SafePointer<juce::Component>(this)](int r) {
+        if (r == 0 || here == nullptr) return;   /* (nothing chosen, or the window was closed under the open menu: this is gone) */
         if (midiMenuResult(proc, t, r)) { repaint(); return; }
         if (r >= 800 && r <= 864) proc.sampleSteps.store(r - 800);
         else if (r >= 100 && r < 107) { const int sp2 = r - 100; proc.editCurrent([&](Pattern &p) { p.t[t].speed = (uint8_t)sp2; }, juce::String(TR_SHORT[t]) + " SPEED"); }
@@ -873,7 +875,8 @@ void Studio::grooveMenu()
     m.addItem(8, "Pushed (a hair early)");
     m.addSeparator();
     m.addItem(9, "From a MIDI file... (or drop one here)");
-    m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this), [this](int r) {
+    m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this), [this, here = juce::Component::SafePointer<juce::Component>(this)](int r) {
+        if (r == 0 || here == nullptr) return;   /* (nothing chosen, or the window was closed under the open menu: this is gone) */
         static const float ZERO[16] = {};
         static const float SHUF[16] = {0, 0, 0, 8, 0, 0, 0, 8, 0, 0, 0, 8, 0, 0, 0, 8};
         static const float LAZY[16] = {0, 3, 1, 4, 2, 3, 1, 5, 0, 4, 1, 4, 2, 3, 1, 5};
