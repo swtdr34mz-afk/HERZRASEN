@@ -1,7 +1,9 @@
 # Changes
 
 ## Unreleased
-- **STEMS**: one click and every drum is a WAV of its own, plus the whole mix, all the same length from the first beat on. They land in Documents/swtdr34mz/HERZRASEN/Stems [minor] <!-- no-announce -->
+
+## 3.0
+- **STEMS**: one click and every drum is a WAV of its own, plus the whole mix, all the same length from the first beat on. They land in Documents/swtdr34mz/HERZRASEN/Stems <!-- no-announce -->
 
 ## 2.9
 - Fix: closing the window while the save dialog is open no longer crashes the DAW <!-- no-announce -->
