@@ -119,3 +119,6 @@ if(HZ_SNAPSHOT)
 endif()
 
 
+
+# the plugin standard's own test: cmake -DSWTD_STANDARD=ON, target StandardTest (run by the build's job "standard")
+include(common/tools/standard.cmake)

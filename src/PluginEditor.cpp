@@ -14,7 +14,7 @@ const juce::Colour YELLOW(0xffd4e2ee), AMBER(0xff84ff40);
 
 juce::Rectangle<float> Bar::box(int b) const
 {
-    static const float X[NB][2] = {{14, 40}, {60, 40}, {110, 430}, {552, 90}, {1486, 46}, {1540, 46}, {1164, 104}, {1278, 82}, {1050, 104}, {922, 118}, {734, 180}};
+    static const float X[NB][2] = {{14, 40}, {60, 40}, {110, 340}, {462, 90}, {1486, 46}, {1540, 46}, {1074, 104}, {1186, 84}, {962, 104}, {836, 118}, {644, 180}};
     return {X[b][0], 7.0f, X[b][1], (float)H - 14.0f};
 }
 
@@ -102,7 +102,7 @@ void Bar::paint(juce::Graphics &g)
     }
     g.setColour(YELLOW);
     g.setFont(font(15.0f, true));
-    g.drawText("PRESET", juce::Rectangle<float>(660, 0, 80, (float)H), juce::Justification::centredLeft);
+    g.drawText("PRESET", juce::Rectangle<float>(570, 0, 80, (float)H), juce::Justification::centredLeft);
     g.drawText("SIZE", juce::Rectangle<float>(1410, 0, 70, (float)H), juce::Justification::centredRight);
 }
 

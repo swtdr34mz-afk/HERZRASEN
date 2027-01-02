@@ -1502,6 +1502,48 @@ void HzProcessor::setCurrentProgram(int index)
 }
 
 
+/* ---------------------------------------------------------------------------------------- the stems --- */
+swtd::stems::Job HzProcessor::stemJob()
+{
+    swtd::stems::Job j;
+    j.product = "HERZRASEN";
+    j.bpm = bpmNow.load();
+    const juce::SpinLock::ScopedLockType l(lock);
+    auto beats = [this](int p) { return patternSteps(pats[(size_t)juce::jlimit(0, NPAT - 1, p)]) * 0.25; };
+    if (songMode.load() && !song.empty()) {
+        j.song = true;
+        j.beats = 0.0;
+        for (auto &r : song.rows) j.beats += juce::jmax(1, r.reps) * (r.len > 0 ? juce::jmin(beats(r.pat), r.len * 0.25) : beats(r.pat));
+    } else if (chain.size() > 1) {
+        j.song = true;
+        j.beats = 0.0;
+        for (int p : chain) j.beats += beats(p);
+        j.name = "Chain";
+    } else {
+        j.beats = beats(curPat.load());
+        j.name = "Pattern " + patName(curPat.load());
+    }
+    return j;
+}
+
+void HzProcessor::stemSetup(juce::AudioProcessor &copy, bool split)
+{
+    auto &c = static_cast<HzProcessor &>(copy);
+    c.setDaw(false);
+    c.mutes = mutes.load();
+    c.solos = solos.load();
+    c.sceneOn = sceneOn.load();
+    c.liveRec = false;
+    {
+        const juce::SpinLock::ScopedLockType l(c.lock);
+        c.song.restart();
+        if (c.songMode.load() && !c.song.empty()) c.curPat = c.song.first();
+        else if (c.chain.size() > 1) { c.curPat = c.chain[0]; c.chainPos = 0; }
+        ++c.patVersion;
+    }
+    if (auto *sep = c.apvts.getParameter("sep_outs")) sep->setValueNotifyingHost(split ? 1.0f : 0.0f);
+}
+
 juce::AudioProcessor *JUCE_CALLTYPE createPluginFilter() { return new HzProcessor(); }
 
 /* a random name: a word for the character, a word for the thing, as the hardware offers when naming */

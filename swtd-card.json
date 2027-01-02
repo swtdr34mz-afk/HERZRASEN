@@ -1,0 +1,25 @@
+{
+  "swtdCard": 1,
+  "plugin": "HERZRASEN",
+  "shelf": "DRUM",
+  "kind": "drums",
+  "tile": {
+    "code": "HRZ",
+    "name": "HERZRASEN",
+    "body": "#1c1c1e",
+    "accent": "#ff2d55",
+    "steps": "#ff5a78"
+  },
+  "pitch": "none",
+  "beat": true,
+  "tip": {
+    "roles": [
+      "drums"
+    ],
+    "genres": [
+      "techno",
+      "hiphop"
+    ],
+    "text": "HERZRASEN for a whole kit with locks, scenes and fills."
+  }
+}

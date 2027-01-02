@@ -13,6 +13,7 @@
 #include <limits>
 #include "Engine.h"
 #include "../dsp/Song.h"
+#include "../common/SwtdStems.h"
 
 /* KEYS mode: the pads' scales (pad 6 is the root, as before) */
 struct PadScale { const char *name; uint16_t mask; };   /* mask: bit n = semitone n is in the scale */
@@ -43,9 +44,12 @@ inline constexpr RecCond REC_CONDS[NREC_COND] = {
     { hz::C_AB, 1, 2, "1:2" }, { hz::C_AB, 2, 2, "2:2" }, { hz::C_AB, 4, 4, "4:4" },
     { hz::C_NFILL, 0, 0, "!FILL" }, { hz::C_1ST, 0, 0, "1ST" }, { hz::C_NEI, 0, 0, "NEI" } };
 
-class HzProcessor : public juce::AudioProcessor, private juce::Timer
+class HzProcessor : public juce::AudioProcessor, public swtd::stems::Host, private juce::Timer
 {
 public:
+    /* STEMS: every track as its own WAV, and the mix (common/SwtdStems.h) */
+    swtd::stems::Job stemJob() override;
+    void stemSetup(juce::AudioProcessor &copy, bool split) override;
     std::shared_ptr<void> uiKeep;   /* (the editor's drawn parts, see createEditor) */
 private:
 public:
