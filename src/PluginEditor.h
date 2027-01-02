@@ -24,6 +24,10 @@ public:
     static constexpr int H = 46;
     explicit Bar(HzProcessor &p) : proc(p)
     {
+        /* STEMS: every drum as its own WAV (common/SwtdStems.h) */
+        stems.paintFn = swtd::stems::barLook([](float s) { return font(s, true); }, 17.0f, 0xffeae2d2, 0xffffcf5c, 0xff0c0b0a, {0xff3a3732, 0xff272521}, {0xff4a4640, 0xff34312c});
+        stems.setBounds(1278, 7, 82, H - 14);
+        addAndMakeVisible(stems);
         timerCallback();
         startTimerHz(8);
     }
@@ -46,6 +50,7 @@ private:
     void presetMenu();
     void saveDialog();
     HzProcessor &proc;
+    swtd::stems::Key stems{proc, proc};
     juce::String shown;
     std::unique_ptr<juce::AlertWindow> dialog;
 };
